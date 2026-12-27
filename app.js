@@ -18,7 +18,12 @@ const icons={
 };
 function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[k]+'</svg>'}
 document.querySelectorAll('[data-icon]').forEach(i=>i.innerHTML=icon(i.dataset.icon));
-const pad=n=>('0'+n).slice(-2),time=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60)), photo=(t,source=version)=>'shots/'+(source==='full'?'':source+'-')+t+'.webp';
+const offlineMode=typeof offlineAsset==='function';
+const pad=n=>('0'+n).slice(-2),time=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60));
+function photo(t,source=version){
+ const name=(source==='full'?'':source+'-')+t;
+ return offlineMode?offlineAsset(name):'shots/'+name+'.webp';
+}
 function fresh(){return {id:'needle',choices:{},history:[],timers:{},skipped:[],mode:'',exercise:'',count:0}}
 // Review is transient. Browsing a past step must never change the saved route.
 let state,saved=true,steps,pos,task,review=null;
@@ -85,21 +90,26 @@ function migrateEvening(d){
  }
 }
 function openSecond(){
- if(typeof secondDocument==='string')location.hash='day2';
+ if(offlineMode)location.hash='day2';
  else location.assign('day2/');
 }
 window.addEventListener('message',e=>{
  if(e.data==='s19-day2-home'&&e.source===$('#day2Frame')?.contentWindow)location.hash='home';
 });
 function openGuide(){
+ // A bookmarked file may open halfway through a route. Wait for its asset
+ // blocks only when a route actually needs them.
+ if(offlineMode&&document.readyState==='loading'&&/^#(low|high|full|day2)$/.test(location.hash)){
+   document.addEventListener('DOMContentLoaded',openGuide,{once:true});return;
+ }
  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
  version=location.hash.slice(1);
  $('#day2Frame')?.remove();
  if(version==='day2'){
-   if(typeof secondDocument!=='string'){openSecond();return}
+   if(!offlineMode){openSecond();return}
    $('#entry').hidden=true;$('#guide').hidden=true;
    const frame=document.createElement('iframe');
-   frame.id='day2Frame';frame.title='第二日拖带教程';frame.srcdoc=secondDocument;
+   frame.id='day2Frame';frame.title='第二日拖带教程';frame.srcdoc=JSON.parse(offlineAsset('day2'));
    document.title=frame.title+' · 2A北境';
    document.body.append(frame);window.scrollTo(0,0);
    return;
@@ -381,11 +391,17 @@ function confirmBox(title,copy,label,attrs){modal(title,'<p>'+copy+'</p><div cla
 const publicUrl='https://cannywan794-hash.github.io/nanhua-s19/';
 let offlineUrl;
 function sharePanel(){
- if(typeof standaloneBlob==='function'&&!offlineUrl)offlineUrl=URL.createObjectURL(standaloneBlob());
- modal("分享开荒指引",'<div class="sharebox"><a class="saveCard" download="2A北境-S19开荒指引.jpg"><img width="1080" height="1350" src="img/share-card.jpg" alt="2A北境 S19 开荒指引分享卡，扫码打开首页">保存分享图</a><p>也可长按图片保存。扫码进入首页，进度保存在各自设备。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="2A北境-S19开荒指引.html">保存单文件版</a></details>');
+ const shareImage=offlineMode?offlineAsset('share'):'img/share-card.jpg';
+ modal("分享开荒指引",'<div class="sharebox"><a class="saveCard" download="2A北境-S19开荒指引.jpg"><img width="1080" height="1350" src="'+shareImage+'" alt="2A北境 S19 开荒指引分享卡，扫码打开首页">保存分享图</a><p>也可长按图片保存。扫码进入首页，进度保存在各自设备。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="2A北境-S19开荒指引.html">保存单文件版</a></details>');
  const card=panel.querySelector('.saveCard');
  card.href=card.querySelector('img').src;
- panel.querySelector('.download').href=offlineUrl||'offline.html?v=8';
+ const link=panel.querySelector('.download');
+ if(!offlineMode){link.href='offline.html?v=9';return}
+ link.href=offlineUrl||'#';
+ link.onclick=()=>{
+   if(!offlineUrl)offlineUrl=URL.createObjectURL(standaloneBlob());
+   link.href=offlineUrl;
+ };
 }
 async function copyLink(){
  const btn=panel.querySelector('[data-do=copy]');

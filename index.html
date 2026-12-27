@@ -3,8 +3,31 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,"><title>2A北境 · S19 开荒指引</title>
-<link rel="preload" as="image" href="img/entry.webp" fetchpriority="high">
-<link rel="stylesheet" href="style.css?v=8">
+<script id="poster-loader">
+// Start the one supported artwork request before the stylesheet. A direct
+// guide link needs no poster unless the player returns to the menu.
+function loadPoster(){
+ if(location.hash.match(/^#(low|high|full|day2)$/)||loadPoster.started)return;
+ loadPoster.started=true;
+ const picture=document.createElement('picture');
+ const avif=document.createElement('source'),img=new Image();
+ avif.type='image/avif';avif.srcset='img/entry.avif';
+ img.fetchPriority='high';
+ img.onload=()=>{
+   const root=document.documentElement;
+   root.style.setProperty('--art','url("'+img.currentSrc+'")');
+   root.classList.remove('waiting-art');
+   window.removeEventListener('hashchange',loadPoster);
+ };
+ img.onerror=()=>{if(avif.parentNode)avif.remove()};
+ picture.append(avif,img);
+ img.src='img/entry-lite.webp';
+}
+document.documentElement.classList.add('waiting-art');
+window.addEventListener('hashchange',loadPoster);
+loadPoster();
+</script>
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <section id="entry" aria-label="选择开荒版本">
@@ -37,5 +60,5 @@
 </div>
 </div>
 <dialog id="panel" aria-labelledby="modalTitle"></dialog>
-<script src="guide.js?v=8"></script><script src="routes.js?v=8"></script><script src="app.js?v=8"></script>
+<script defer src="guide.js?v=9"></script><script defer src="routes.js?v=9"></script><script defer src="app.js?v=9"></script>
 </body></html>
