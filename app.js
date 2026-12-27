@@ -1,4 +1,5 @@
-const $=s=>document.querySelector(s), panel=$('#panel'), KEY='nanhua-s19.v2';
+const $=s=>document.querySelector(s), panel=$('#panel');
+let KEY,guide,route,phases,builds,timers,version;
 const icons={
  share:'<path d="M9 8 4 12l5 4M6 12h12M14 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5" transform="rotate(90 12 12)"/>',
  book:'<path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/>',
@@ -17,10 +18,10 @@ const icons={
 };
 function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[k]+'</svg>'}
 document.querySelectorAll('[data-icon]').forEach(i=>i.innerHTML=icon(i.dataset.icon));
-const pad=n=>('0'+n).slice(-2),time=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60)), photo=t=>'shots/'+t+'.webp';
+const pad=n=>('0'+n).slice(-2),time=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60)), photo=t=>'shots/'+(version==='full'?'':version+'-')+t+'.webp';
 function fresh(){return {id:'needle',choices:{},history:[],timers:{},skipped:[],mode:'',exercise:'',count:0}}
 // Review is transient. Browsing a past step must never change the saved route.
-let state=fresh(),saved=true,steps,pos,task,review=null;
+let state,saved=true,steps,pos,task,review=null;
 const displayedTask=()=>review===null?task:steps[review];
 // Map earlier per-general and per-plot progress to the current task, including undo.
 function mergeSavedSteps(d){
@@ -48,11 +49,28 @@ function mergeSavedSteps(d){
    return step.id!==next.id||step.mode!==next.mode||step.exercise!==next.exercise||step.count!==next.count;
  });
 }
-try{
+function openGuide(){
+ document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+ version=location.hash.slice(1);
+ guide=({low:lowGuide,high:highGuide,full:fullGuide})[version];
+ const home=!['full','low','high'].includes(version);
+ $('#entry').hidden=!home;
+ $('#guide').hidden=home;
+ window.scrollTo(0,0);
+ document.title='2A北境 · S19 开荒指引';
+ if(home)return;
+ ({route,phases,builds,timers,key:KEY}=guide);
+ document.title=guide.level+' · '+document.title;
+ $('.banner h1').textContent=guide.title;
+ $('.banner .sub').firstChild.textContent=guide.level;
+ state=fresh();review=null;saved=true;
+ try{
  const d=JSON.parse(localStorage.getItem(KEY));
- if(d?.history)mergeSavedSteps(d);
+ if(version==='full'&&d?.history)mergeSavedSteps(d);
  if(d?.history&&d.choices&&(d.id==='end'||route(d.choices).some(x=>x.id===d.id)))state=d
 }catch{saved=false}
+ render();
+}
 function save(){
  try{localStorage.setItem(KEY,JSON.stringify({...state,orderVersion:2}));saved=true}catch{saved=false}
  $('#save').innerHTML=saved?icon('saved')+'已保存在本机':'无法保存，请勿关闭页面';
@@ -84,7 +102,7 @@ function currentView(){
  }
  if(t.swap){
    t.options=[['done','已置换并核对'],['hold','预览不符']];
-   if(mode==='hold')Object.assign(t,{title:'先暂停置换',note:'不要确认。仔细看双方等级、体力和实际消耗，核对后再操作。',options:[['check','重新核对'],...(t.phase===8?[['bed','先去睡前挂机']]:[])]});
+   if(mode==='hold')Object.assign(t,{title:'先暂停置换',note:'不要确认。仔细看双方等级、体力和实际消耗，核对后再操作。',options:[['check','重新核对'],...(version==='full'&&t.phase===8?[['bed','先去睡前挂机']]:[])]});
    return t;
  }
  if(g){
@@ -100,7 +118,7 @@ function currentView(){
    }
    const route=g.routes?.find(r=>r[0]===exercise);
    t.battle=true;t.t=route?.[2]??g.at;t.body=route?.[3]??g.practice;
-   t.title=route?.[1]??(g.guess?'补一次经验':g.again==='还没到，补经验'?'打内城六或扫荡外城六':g.again);
+   t.title=route?.[1]??g.action??(g.guess?'补一次经验':g.again==='还没到，补经验'?'打内城六或扫荡外城六':g.again);
    t.note=g.advanceOnWin?'升到 4 级后直接换南华蛮升五。':g.guess?'【推测】录像没有演示未达标时的补法。打完回到刚才的等级检查。':'本步已成功 '+count+' 次。每次结算后重新核对。';
  }
  if(t.battle){
@@ -113,6 +131,7 @@ function currentView(){
      t.title=t.id==='first8'?'首开八 · 回城整补':'回城整补 · '+t.title;
      t.body='先补兵和补给，核对体力、战法与守军。整补后回到同一块地重试。';
      t.note='【推测】战损过高时先暂停出征，核对配置和可用兵力。这一块还没计入进度。';
+     if(t.recover){Object.assign(t,t.recover)}
      if(t.id==='first8'){
        t.t=195;t.body='补齐兵力和补给，检查战法等级，尤其是南华的折冲御侮。准备好后重试这块内城八。';
        t.note='原片首次未拿下，再战成功。成功后的画面中折冲御侮为 9 级，录像未说明重试必须升到 9 级。';
@@ -146,13 +165,13 @@ function render(){
  $('#mobile').innerHTML='<span>'+icon('list')+'开荒进度 <b>'+pct+'</b></span><span>'+(task?'阶段 '+(task.phase+1)+' / '+phases.length+' · '+phases[task.phase]:'已到终点')+'</span>';
  const back='<button class="btn" data-do="back" '+(state.history.length?'':'disabled')+'>上一步</button>';
  if(!task&&review===null){
-   const night=steps.some(s=>s.phase===8&&state.skipped.includes(s.id))?'夜间托带未完成。':'';
-   $('#task').innerHTML='<div class="meta"><b>'+icon('flag')+' 首日收尾</b><button data-do="directory">查看流程</button></div><div class="mainbody"><h2>'+(state.skipped.length?'已到达指引终点':'首日开荒完成')+'</h2><div class="copy"><p>已确认 '+done+' 个步骤。'+night+(state.skipped.length?'共有 '+state.skipped.length+' 步跳过，可在流程中查看。':'')+'<br>睡前再看一眼，确认三、四队正在挂机吃经验。</p></div></div><div class="actions">'+back+'<button class="btn primary" data-do="reset">重新开始</button></div>';save();return
+   const night=version==='full'&&steps.some(s=>s.phase===8&&state.skipped.includes(s.id))?'夜间托带未完成。':'';
+   $('#task').innerHTML='<div class="meta"><b>'+icon('flag')+' 首日收尾</b><button data-do="directory">查看流程</button></div><div class="mainbody"><h2>'+(state.skipped.length?'已到达指引终点':'首日开荒完成')+'</h2><div class="copy"><p>已确认 '+done+' 个步骤。'+night+(state.skipped.length?'共有 '+state.skipped.length+' 步跳过，可在流程中查看。':'')+'<br>'+(guide.end||'睡前再看一眼，确认三、四队正在挂机吃经验。')+'</p></div></div><div class="actions">'+back+'<button class="btn primary" data-do="reset">重新开始</button></div>';save();return
  }
  const viewing=review!==null;
  const t=viewing?steps[review]:currentView(),phase=steps.filter(x=>x.phase===t.phase),num=phase.indexOf(displayedTask())+1;
  const title='<div class="meta"><div class="row"><b>'+icon('flag')+phases[t.phase]+'</b><span>第 '+num+' / '+phase.length+' 步</span></div><button data-do="phase">'+icon('list')+'步骤清单</button></div>';
- const intro=[t.phase===8?'S17 录像':'',t.rows?'':t.team].filter(Boolean).join('　');
+ const intro=[version==='full'&&t.phase===8?'S17 录像':'',t.rows?'':t.team].filter(Boolean).join('　');
  const copy='<div class="copy">'+(intro?'<div class="knot">'+intro+'</div>':'')+'<h2>'+t.title+'</h2>'+(t.path?'<div class="path">'+icon('pin')+t.path.replaceAll(' / ',' <span>›</span> ')+'</div>':'')+(t.body?'<p>'+t.body+'</p>':'')+taskRows(t.rows)+'</div>';
  const reviewBar=viewing?'<div class="reviewBar"><strong>回看 · 进度不变</strong><button data-do="resume">返回当前进度</button></div>':'';
  const batch=t.batch&&!viewing?batchControls(t):'';
@@ -222,7 +241,7 @@ function modal(title,body,large=false){
  if(!panel.open)panel.showModal();panel.scrollTop=0;
 }
 function chapter(i){
- const restricted=i===8&&state.choices.night!=='yes';
+ const restricted=version==='full'&&i===8&&state.choices.night!=='yes';
  const arr=steps.filter(t=>t.phase===i&&(!restricted||t.entry));
  const hint=restricted?'先确认已有 33 级貂蝉、孟获、祝融，再展开托带步骤。':'点旧步骤可回看，进度不变。点后面的步骤直接跳转，跳过的步骤不计为完成。';
  const rows=arr.map((t,j)=>{
@@ -238,7 +257,7 @@ const publicUrl='https://cannywan794-hash.github.io/nanhua-s19/';
 let offlineUrl;
 function sharePanel(){
  if(typeof standaloneBlob==='function'&&!offlineUrl)offlineUrl=URL.createObjectURL(standaloneBlob());
- modal("分享开荒指引",'<div class="sharebox"><img src="img/share.png" alt="扫码打开开荒指引"><strong>扫码直接开始</strong><p>进度保存在各自设备。链接打不开时可转发下方的单文件版。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="南华蛮开荒指引.html">保存单文件版</a></details>');
+ modal("分享开荒指引",'<div class="sharebox"><img src="img/share.png" alt="扫码打开开荒指引"><strong>扫码直接开始</strong><p>链接和二维码打开红度选择页。进度只保存在各自设备。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="2A北境-S19开荒指引.html">保存单文件版</a></details>');
  panel.querySelector('.download').href=offlineUrl||'offline.html';
 }
 async function copyLink(){
@@ -250,18 +269,18 @@ async function copyLink(){
 function buildIndex(){
  const t=displayedTask();
  if(t?.buildIndex!==undefined)return t.buildIndex;
- if(t?.phase===4)return 3;
+ if(version==='full'&&t?.phase===4)return 3;
  if(t?.id==='first8'&&review===null&&state.mode==='recover')return 5;
  return Math.max(0,builds.findLastIndex(b=>b[0]<=(t?.t??Infinity)));
 }
 function timeTable(){
  const complete=id=>steps.slice(0,pos).some(s=>s.id===id)&&!state.skipped.includes(id);
- const auto=[false,complete('idle'),complete('nightcheck'),complete('midTeams')];
+ const auto=guide.timeIds?guide.timeIds.map(complete):[false,complete('idle'),complete('nightcheck'),complete('midTeams')];
  const rows=timers.map(([time,title,desc],i)=>{
    const checked=auto[i]||state.timers[i];
    return '<label><input type="checkbox" data-time="'+i+'" '+(checked?'checked ':'')+(auto[i]?'disabled':'')+'><div><strong>'+time+' · '+title+'</strong><small>'+desc+(auto[i]?'（主线已确认）':'')+'</small></div></label>';
  });
- modal('首日时间表','<p>可提前查看全天安排。二队挂机在开九后提醒。主线已确认的事项自动勾选，其余可手动记录。</p>'+rows.join(''));
+ modal('首日时间表','<p>'+(guide.timeIds?'按录像中的等级节点核对。':'可提前查看全天安排。二队挂机在开九后提醒。')+'主线已确认的事项自动勾选，其余可手动记录。</p>'+rows.join(''));
 }
 const commands={
  resume:()=>update(),
@@ -272,22 +291,22 @@ const commands={
 
  next:()=>next(),back:()=>{if(state.history.length){Object.assign(state,state.history.pop());update()}},
  close:()=>panel.close(),
- prep:()=>modal('准备清单','<p>按阶段准备，开局只需看第一项。</p>'+[
+ prep:()=>modal('准备清单','<p>按阶段准备，开局只需看第一项。</p>'+(guide.prep||[
  ['落地','探龙针、赛季商店物资、紫色破虏马。记下烤鸡倒计时。'],
  ['低级地轮换','桃园用刘备、关羽、张飞。另一队用貂蝉、祝融夫人、孟获。备好恩威并行、十面埋伏、战八方。'],
  ['开五与置换','南华老仙、董卓、袁绍，另备两名不同的 5 级蓝将。核对金城汤池、胜敌益强、折冲御侮。'],
  ['20 级以后','横征暴敛、蹈锋饮血、锐不可当。25 级核对韬略。'],
  ['夜间托带 · S17','已有 33 级貂蝉、孟获、祝融。5 级钟繇、臧霸、曹真暂存等级，另留曹洪、郭淮。核对空城计、步步为营。'],
  ['睡前','准备三、四队要挂机练级的武将。']
- ].map(([name,body])=>'<h3>'+name+'</h3><p>'+body+'</p>').join('')),
+ ]).map(([name,body])=>'<h3>'+name+'</h3><p>'+body+'</p>').join('')),
  phase:()=>chapter(displayedTask().phase),directory:()=>modal('开荒进度',stageList()),
- builds:()=>modal('战法速查','<p>数字为录像中的战法等级。孟获加统率，祝融加武力，南华加智力。</p>'+builds.map(([t,n,...list],i)=>'<details '+(i===buildIndex()?'open':'')+'><summary>'+n+'</summary>'+skillList(list)+picture(t)+'</details>').join('')),
+ builds:()=>modal('战法速查','<p>'+(displayedTask()?.team==='左田宁'?'左田宁仅有战报对比，以下是南华蛮路线的配置。':'数字为录像中的战法等级。孟获加统率，祝融加武力，南华加智力。')+'</p>'+builds.map(([t,n,...list],i)=>'<details '+(i===buildIndex()?'open':'')+'><summary>'+n+'</summary>'+skillList(list)+picture(t)+'</details>').join('')),
  timers:timeTable,
  settings:()=>modal('更多设置','<button class="line" data-do="directory">'+icon('list')+'全部阶段与步骤</button><button class="line" data-do="help">'+icon('help')+'使用说明与视频来源</button><button class="line" data-do="reset">重新开始</button>'),
- reset:()=>confirmBox('重新开始？','将清空这台设备上当前版本的步骤、计数和时间表记录。','清空进度','data-do="clear"'),
+ reset:()=>confirmBox('重新开始？','将清空这台设备上「'+guide.level+'」的步骤、计数和时间表记录。','清空进度','data-do="clear"'),
  clear:()=>{state=fresh();update()},
 
- help:()=>modal('使用说明','<h3>每次只操作当前一步</h3><p>在游戏里完成后再确认。应用不会读取游戏状态或代你操作。同一组加点、战法或打地全部完成后确认一次。开五等连续任务也可选「逐块记录」，中途整补保留计数。已完成的部分无需重做。单块地按最终结果反馈，只有「已拿下」才计入进度。补经验后再确认等级。点图可放大。</p><h3>进度与回退</h3><p>百分比按当前路线已确认的步骤计算，跳过的步骤不计。点阶段名或步骤清单可直接跳到后面的步骤。回看旧步骤不会改变进度，只有选「从这里重做」并确认后才会回退。「上一步」可撤回跳转或确认。浏览器本地保存，网页版和离线版各自记录。</p><h3>适用范围</h3><p>取自谋圣卧龙《三谋S19先锋服满红中品开荒盛宴来了，南华蛮暴力开荒！》 BV13TSYzHE16。配图时间取自原片，点击可看大图。04:23 起托带为 S17 示例。游戏版本、红度、体力和守军不同都会影响结果。</p><p>标注「推测」的内容为补充建议。南华转貂蝉的衔接待实测。购买、重置和置换以游戏内预览为准。</p>')
+ help:()=>modal('使用说明','<h3>每次只操作当前一步</h3><p>在游戏里完成后再确认。应用不会读取游戏状态或代你操作。同一组加点、战法或打地全部完成后确认一次。开五等连续任务也可选「逐块记录」，中途整补保留计数。已完成的部分无需重做。单块地按最终结果反馈，只有「已拿下」才计入进度。补经验后再确认等级。点图可放大。</p><h3>进度与回退</h3><p>百分比按当前路线已确认的步骤计算，跳过的步骤不计。点阶段名或步骤清单可直接跳到后面的步骤。回看旧步骤不会改变进度，只有选「从这里重做」并确认后才会回退。「上一步」可撤回跳转或确认。点左上角「切换红度」回到首页，三种红度各自保存。浏览器本地保存，网页版和离线版各自记录。</p><h3>适用范围</h3><p>'+(guide.source||'取自谋圣卧龙《三谋S19先锋服满红中品开荒盛宴来了，南华蛮暴力开荒！》 BV13TSYzHE16。配图时间取自原片，点击可看大图。04:23 起托带为 S17 示例。游戏版本、红度、体力和守军不同都会影响结果。</p><p>标注「推测」的内容为补充建议。南华转貂蝉的衔接待实测。')+'购买、重置和置换以游戏内预览为准。</p>')
 };
 document.addEventListener('click',e=>{
  const button=e.target.closest('button');if(!button||button.disabled)return;
@@ -309,4 +328,23 @@ panel.addEventListener('click',e=>{
  const {left,right,top,bottom}=panel.getBoundingClientRect();
  if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)panel.close();
 });
-render();
+const hero=$('.warrior'),motion=$('.motion'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let animate=!reduced.matches;
+function motionLabel(){
+ motion.classList.toggle('paused',hero.paused);
+ motion.setAttribute('aria-label',hero.paused?'播放动画':'暂停动画');
+}
+function syncMotion(){
+ if(animate&&!$('#entry').hidden&&!document.hidden){
+   hero.muted=true;
+   hero.play().catch(motionLabel);
+ }else hero.pause();
+ motionLabel();
+}
+motion.onclick=()=>{animate=hero.paused;syncMotion()};
+hero.onplay=hero.onpause=motionLabel;
+document.addEventListener('visibilitychange',syncMotion);
+reduced.addEventListener('change',()=>{animate=!reduced.matches;syncMotion()});
+function navigate(){openGuide();syncMotion()}
+window.addEventListener('hashchange',navigate);
+navigate();

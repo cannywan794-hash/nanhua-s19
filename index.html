@@ -2,11 +2,24 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,"><title>南华蛮开荒指引 · 三谋 S19</title>
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,"><title>2A北境 · S19 开荒指引</title>
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
-<header><div class="wrap top"><div class="brand"><b>谋</b>开荒手记</div><nav><button data-do="builds"><i data-icon="book"></i>战法速查</button><button data-do="timers"><i data-icon="clock"></i>时间表</button><button data-do="share" aria-label="分享应用"><i data-icon="share"></i><span>分享</span></button><button data-do="settings" aria-label="更多设置"><i data-icon="more"></i></button></nav></div></header>
+<section id="entry" aria-label="选择开荒版本">
+  <div class="portal">
+    <video class="warrior" src="img/hero.mp4" poster="img/hero.jpg" muted playsinline loop preload="metadata" aria-hidden="true"></video><button class="motion" aria-label="暂停动画"></button>
+    <div class="routes">
+      <h1 class="sr">2A北境 欢迎您的加入</h1>
+      <p class="sr">S19 开荒指引 · 请选择你的红度</p>
+      <a href="#low" aria-label="低红 · 简化开荒" title="低红 · 录像建议 1–2.5 红"><span>低红 · 简化开荒</span></a>
+      <a href="#high" aria-label="高红 · 25级无兵营开八" title="高红 · 录像建议 3.5–4.5 红"><span>高红 · 25级无兵营开八</span></a>
+      <a href="#full" aria-label="满红中品 · 南华蛮开荒" title="满红中品 · 南华蛮开荒"><span>满红中品 · 南华蛮开荒</span></a>
+    </div>
+  </div>
+</section>
+<div id="guide" hidden>
+<header><div class="wrap top"><a class="brand" href="#home" title="返回首页选择红度"><b>谋</b>切换红度</a><nav><button data-do="builds"><i data-icon="book"></i>战法速查</button><button data-do="timers"><i data-icon="clock"></i>时间表</button><button data-do="share" aria-label="分享应用"><i data-icon="share"></i><span>分享</span></button><button data-do="settings" aria-label="更多设置"><i data-icon="more"></i></button></nav></div></header>
 <div class="wrap">
 <section class="banner"><div class="kicker">三国 · 谋定天下 <em></em> S19 先锋服</div><h1>南华蛮开荒指引</h1><div class="sub">满红中品<span></span>首日开荒<span></span>谋圣卧龙实战</div></section>
 <div class="layout"><aside><div class="asidehead"><strong>开荒进度</strong><span id="percent"></span></div><div class="track"><div id="bar"></div></div><div id="chapters"></div></aside>
@@ -14,6 +27,7 @@
 <main id="task" aria-live="polite"></main>
 <div class="after"><span id="save"></span><button data-do="prep">准备清单</button><button data-do="help"><i data-icon="help"></i>使用说明</button></div></div></div>
 </div>
+</div>
 <dialog id="panel" aria-labelledby="modalTitle"></dialog>
-<script src="guide.js"></script><script src="app.js"></script>
+<script src="guide.js?v=3"></script><script src="routes.js?v=3"></script><script src="app.js?v=3"></script>
 </body></html>

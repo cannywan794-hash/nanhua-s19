@@ -1,3 +1,4 @@
+const fullGuide=(()=>{
 const phases=['落地准备','桃园清杂','轮换开五','置换与开六','20 级开七','开八与屯田','28 级开九','二队与建城','夜间托带','睡前挂机'];
 const builds=[
 [38,'桃园 · 10 级','刘备  携民渡江 10 / 恩威并行 1','关羽  威震华夏 10 / 十面埋伏 1','张飞  万人之敌 9 / 战八方 1'],
@@ -220,3 +221,5 @@ function nightGuide(s,group,gate,swap,combat,setup){
  b('c4',372,'郭淮把 33 级换给祝融','用 33 级郭淮与 5 级祝融置换，祝融回到 33 级，郭淮 5 级。貂蝉保持 33 级。');
  prepare(3,375);take(3,381);
 }
+return {phases,builds,timers,route,title:'南华蛮开荒指引',level:'满红中品',key:'nanhua-s19.v2'};
+})();
