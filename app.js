@@ -49,6 +49,21 @@ function mergeSavedSteps(d){
    return step.id!==next.id||step.mode!==next.mode||step.exercise!==next.exercise||step.count!==next.count;
  });
 }
+// The old low-route land check preceded the first seven. Resume before combat,
+// including undo snapshots, without moving later players back to an earlier phase.
+function migrateRouteOrder(d){
+ if((d.orderVersion||0)>=3||version==='full')return;
+ for(const snapshot of [...d.history,d]){
+   if(version==='low'&&snapshot.id==='landCheck')snapshot.id='sevenTeam';
+   if(!snapshot.skipped.length)continue;
+   const ids=route(snapshot.choices).map(t=>t.id);
+   const before=new Set(ids.slice(0,snapshot.id==='end'?ids.length:ids.indexOf(snapshot.id)));
+   const skipped=new Set(snapshot.skipped);
+   if(version==='low'&&skipped.has('landCheck'))skipped.add('land8');
+   if(version==='high'&&skipped.has('core10'))skipped.add('resetZhu');
+   snapshot.skipped=[...skipped].filter(id=>before.has(id));
+ }
+}
 function openGuide(){
  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
  version=location.hash.slice(1);
@@ -67,12 +82,13 @@ function openGuide(){
  try{
  const d=JSON.parse(localStorage.getItem(KEY));
  if(version==='full'&&d?.history)mergeSavedSteps(d);
+ if(d?.history)migrateRouteOrder(d);
  if(d?.history&&d.choices&&(d.id==='end'||route(d.choices).some(x=>x.id===d.id)))state=d
 }catch{saved=false}
  render();
 }
 function save(){
- try{localStorage.setItem(KEY,JSON.stringify({...state,orderVersion:2}));saved=true}catch{saved=false}
+ try{localStorage.setItem(KEY,JSON.stringify({...state,orderVersion:3}));saved=true}catch{saved=false}
  $('#save').innerHTML=saved?icon('saved')+'已保存在本机':'无法保存，请勿关闭页面';
 }
 function stageList(){
@@ -226,6 +242,14 @@ function next(choice){
  const r=route(c),idx=r.findIndex(v=>v.id===task.id);
  move(r[idx+1]?.id||'end',c);
 }
+function requestJump(i){
+ const target=steps[i];
+ if(!target)return;
+ if(i>pos&&target.phase!==task.phase){
+   return confirmBox('跳到「'+phases[target.phase]+'」？','将跳过 '+(i-pos)+' 步，跳过的步骤不计为完成。可以用「上一步」撤回。','确认跳转','data-confirm-jump="'+i+'"');
+ }
+ jump(i);
+}
 function jump(i,restart=false){
  if(!steps[i])return;
  if(i===pos)return update();
@@ -243,7 +267,7 @@ function modal(title,body,large=false){
 function chapter(i){
  const restricted=version==='full'&&i===8&&state.choices.night!=='yes';
  const arr=steps.filter(t=>t.phase===i&&(!restricted||t.entry));
- const hint=restricted?'先确认已有 33 级貂蝉、孟获、祝融，再展开托带步骤。':'点旧步骤可回看，进度不变。点后面的步骤直接跳转，跳过的步骤不计为完成。';
+ const hint=restricted?'先确认已有 33 级貂蝉、孟获、祝融，再展开托带步骤。':'点旧步骤可回看，进度不变。跳到后面的阶段需确认，跳过的步骤不计为完成。';
  const rows=arr.map((t,j)=>{
    const index=steps.indexOf(t);
    const status=state.skipped.includes(t.id)?'跳':index<pos?'✓':j+1;
@@ -302,11 +326,12 @@ const commands={
  phase:()=>chapter(displayedTask().phase),directory:()=>modal('开荒进度',stageList()),
  builds:()=>modal('战法速查','<p>'+(displayedTask()?.team==='左田宁'?'左田宁仅有战报对比，以下是南华蛮路线的配置。':'数字为录像中的战法等级。孟获加统率，祝融加武力，南华加智力。')+'</p>'+builds.map(([t,n,...list],i)=>'<details '+(i===buildIndex()?'open':'')+'><summary>'+n+'</summary>'+skillList(list)+picture(t)+'</details>').join('')),
  timers:timeTable,
- settings:()=>modal('更多设置','<button class="line" data-do="directory">'+icon('list')+'全部阶段与步骤</button><button class="line" data-do="help">'+icon('help')+'使用说明与视频来源</button><button class="line" data-do="reset">重新开始</button>'),
+ exitScreen:()=>{panel.close();if(document.fullscreenElement)document.exitFullscreen()},
+ settings:()=>modal('更多设置',(document.fullscreenElement?'<button class="line" data-do="exitScreen">退出全屏</button>':'')+'<button class="line" data-do="directory">'+icon('list')+'全部阶段与步骤</button><button class="line" data-do="help">'+icon('help')+'使用说明与视频来源</button><button class="line" data-do="reset">重新开始</button>'),
  reset:()=>confirmBox('重新开始？','将清空这台设备上「'+guide.level+'」的步骤、计数和时间表记录。','清空进度','data-do="clear"'),
  clear:()=>{state=fresh();update()},
 
- help:()=>modal('使用说明','<h3>每次只操作当前一步</h3><p>在游戏里完成后再确认。应用不会读取游戏状态或代你操作。同一组加点、战法或打地全部完成后确认一次。开五等连续任务也可选「逐块记录」，中途整补保留计数。已完成的部分无需重做。单块地按最终结果反馈，只有「已拿下」才计入进度。补经验后再确认等级。点图可放大。</p><h3>进度与回退</h3><p>百分比按当前路线已确认的步骤计算，跳过的步骤不计。点阶段名或步骤清单可直接跳到后面的步骤。回看旧步骤不会改变进度，只有选「从这里重做」并确认后才会回退。「上一步」可撤回跳转或确认。点左上角「切换红度」回到首页，三种红度各自保存。浏览器本地保存，网页版和离线版各自记录。</p><h3>适用范围</h3><p>'+(guide.source||'取自谋圣卧龙《三谋S19先锋服满红中品开荒盛宴来了，南华蛮暴力开荒！》 BV13TSYzHE16。配图时间取自原片，点击可看大图。04:23 起托带为 S17 示例。游戏版本、红度、体力和守军不同都会影响结果。</p><p>标注「推测」的内容为补充建议。南华转貂蝉的衔接待实测。')+'购买、重置和置换以游戏内预览为准。</p>')
+ help:()=>modal('使用说明','<h3>每次只操作当前一步</h3><p>在游戏里完成后再确认。应用不会读取游戏状态或代你操作。同一组加点、战法或打地全部完成后确认一次。开五等连续任务也可选「逐块记录」，中途整补保留计数。已完成的部分无需重做。单块地按最终结果反馈，只有「已拿下」才计入进度。补经验后再确认等级。点图可放大。</p><h3>进度与回退</h3><p>百分比按当前路线已确认的步骤计算，跳过的步骤不计。同阶段内可以直接跳步，跳到后面的阶段需先确认。回看旧步骤不会改变进度，只有选「从这里重做」并确认后才会回退。「上一步」可撤回跳转或确认。点左上角「切换红度」回到首页，三种红度各自保存。浏览器本地保存，网页版和离线版各自记录。</p><h3>适用范围</h3><p>'+(guide.source||'取自谋圣卧龙《三谋S19先锋服满红中品开荒盛宴来了，南华蛮暴力开荒！》 BV13TSYzHE16。配图时间取自原片，点击可看大图。04:23 起托带为 S17 示例。游戏版本、红度、体力和守军不同都会影响结果。</p><p>标注「推测」的内容为补充建议。南华转貂蝉的衔接待实测。')+'购买、重置和置换以游戏内预览为准。</p>')
 };
 document.addEventListener('click',e=>{
  const button=e.target.closest('button');if(!button||button.disabled)return;
@@ -314,8 +339,9 @@ document.addEventListener('click',e=>{
  if(button.closest('.actions')&&e.detail>1)return;
  if(d.do)commands[d.do]();
  else if(d.choice)next(d.choice);
- else if(d.phase!==undefined)jump(steps.findIndex(t=>t.phase===+d.phase));
- else if(d.jump!==undefined)jump(+d.jump);
+ else if(d.confirmJump!==undefined)jump(+d.confirmJump);
+ else if(d.phase!==undefined)requestJump(steps.findIndex(t=>t.phase===+d.phase));
+ else if(d.jump!==undefined)requestJump(+d.jump);
  else if(d.photo){
  const viewer=document.createElement('dialog');viewer.className='large';viewer.innerHTML='<div class="head"><strong>原视频 · '+time(+d.photo)+'</strong><button aria-label="关闭大图">'+icon('x')+'</button></div><img alt="游戏画面" src="'+photo(d.photo)+'">';
  document.body.append(viewer);viewer.addEventListener('close',()=>viewer.remove());viewer.onclick=()=>viewer.close();viewer.showModal();
@@ -328,10 +354,10 @@ panel.addEventListener('click',e=>{
  const {left,right,top,bottom}=panel.getBoundingClientRect();
  if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)panel.close();
 });
-const fullscreen=$('.fullscreen');
+const fullscreen=$('.fullscreen'),exitScreen=$('.exitScreen');
 if(document.fullscreenEnabled&&document.documentElement.requestFullscreen){
  fullscreen.hidden=false;
- fullscreen.onclick=async()=>{
+ exitScreen.onclick=fullscreen.onclick=async()=>{
    try{
      if(document.fullscreenElement)await document.exitFullscreen();
      else await document.documentElement.requestFullscreen();
@@ -339,28 +365,11 @@ if(document.fullscreenEnabled&&document.documentElement.requestFullscreen){
  };
  document.addEventListener('fullscreenchange',()=>{
    const active=!!document.fullscreenElement;
+   exitScreen.hidden=!active;
    fullscreen.title=active?'退出全屏':'进入全屏';
    fullscreen.setAttribute('aria-label',fullscreen.title);
    fullscreen.innerHTML=active?icon('x'):icon('expand');
  });
 }
-const hero=$('.warrior'),motion=$('.motion'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
-let animate=!reduced.matches;
-function motionLabel(){
- motion.classList.toggle('paused',hero.paused);
- motion.setAttribute('aria-label',hero.paused?'播放动画':'暂停动画');
-}
-function syncMotion(){
- if(animate&&!$('#entry').hidden&&!document.hidden){
-   hero.muted=true;
-   hero.play().catch(motionLabel);
- }else hero.pause();
- motionLabel();
-}
-motion.onclick=()=>{animate=hero.paused;syncMotion()};
-hero.onplay=hero.onpause=motionLabel;
-document.addEventListener('visibilitychange',syncMotion);
-reduced.addEventListener('change',()=>{animate=!reduced.matches;syncMotion()});
-function navigate(){openGuide();syncMotion()}
-window.addEventListener('hashchange',navigate);
-navigate();
+window.addEventListener('hashchange',openGuide);
+openGuide();
