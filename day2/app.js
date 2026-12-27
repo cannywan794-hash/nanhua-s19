@@ -110,7 +110,12 @@ function go(id){
 }
 function jump(id){
  const before=steps.slice(0,steps.findIndex(s=>s.id===id)).map(t=>t.id);
- change({id,done:state.done.filter(k=>before.includes(k)),wins:Object.fromEntries(Object.entries(state.wins).filter(([k])=>before.includes(k)))});
+ // A redo invalidates decisions made at or after the destination.
+ const reset={};
+ if(!before.includes('gold'))reset.stopEarly=false;
+ if(!before.includes('twelve'))reset.harvest='both';
+ if(!before.includes('stone'))reset.stone=undefined;
+ change({...reset,id,done:state.done.filter(k=>before.includes(k)),wins:Object.fromEntries(Object.entries(state.wins).filter(([k])=>before.includes(k)))});
 }
 function list(){
  show('步骤清单',steps.map((s,i)=>'<button class="line '+(s===task?'current':'')+'" data-go="'+s.id+'"><b>'+(state.done.includes(s.id)?'✓':i+1)+'</b>'+s.title+'</button>').join(''));
@@ -165,9 +170,19 @@ function fill(values){
 function calculator(){
  let stored=[];
  try{stored=JSON.parse(localStorage.getItem(strengthKey))||[]}catch{}
- show('123 · 体力配平','<div class="scalc">A、B、C 对应一、二、三队。按游戏中从左到右的顺序填入当前体力，每次各用一人。<div class="numbers"><span></span><span>位置 1</span><span>位置 2</span><span>位置 3</span>'+['A','B','C'].map(g=>'<b>'+g+' 队</b>'+[1,2,3].map(i=>'<input aria-label="'+g+i+' 体力" type="number" inputmode="numeric" min="0" max="200" placeholder="'+g+i+'">').join('')).join('')+'</div><div class="calcHead"><button data-act="example">填入视频示例</button><button data-act="empty">清空输入</button></div><div class="plan" aria-live="polite" id="answer"></div>按每人每次 20 体力，优先用足次数，再尽量平衡各队余量。每次置换可能改变体力，先按预览更新再算。未计恢复和战损，结果仅用于 123。<div class="refs"><button data-img="602">看片尾示例</button></div></div>');
+ show('123 · 体力配平','<div class="scalc">A、B、C 对应一、二、三队。按游戏中从左到右的顺序填入当前体力，每次各用一人。<div class="numbers"><span></span><span>位置 1</span><span>位置 2</span><span>位置 3</span>'+['A','B','C'].map(g=>'<b>'+g+' 队</b>'+[1,2,3].map(i=>'<input aria-label="'+g+i+' 体力" type="number" inputmode="numeric" min="0" max="200" placeholder="'+g+i+'">').join('')).join('')+'</div><div class="calcHead"><button data-act="example">填入视频示例</button><button data-act="empty">清空输入</button></div><div class="plan" aria-live="polite" id="answer"></div>按每人每次 20 体力，优先用足次数，再尽量平衡各队余量。每次置换可能改变体力，先按预览更新再算。未计恢复和战损，结果仅用于 123。<div class="refs">'+staminaRefs.map(([label,t])=>'<button data-img="'+t+'">'+label+' · '+stamp(t)+'</button>').join('')+'</div></div>');
  fill(Array.isArray(stored)?stored:[]);
 }
+// In the single-file guide the parent owns fullscreen. Never inspect a third-party embed.
+const screenDoc=location.href==='about:srcdoc'&&window.parent!==window?parent.document:document;
+const exitScreen=$('#exitScreen');
+function syncScreen(){exitScreen.hidden=!screenDoc.fullscreenElement}
+screenDoc.addEventListener('fullscreenchange',syncScreen);
+window.addEventListener('pagehide',()=>screenDoc.removeEventListener('fullscreenchange',syncScreen),{once:true});
+exitScreen.onclick=async()=>{
+ if(screenDoc.fullscreenElement)await screenDoc.exitFullscreen();
+};
+syncScreen();
 function homePage(){
  if(window.parent!==window&&location.href==='about:srcdoc'){parent.postMessage('s19-day2-home','*');return}
  location.href=location.protocol==='file:'?home:'../';
@@ -176,7 +191,7 @@ const commands={
  stopEarly:()=>advance({stopEarly:true}),
  checkFive:()=>confirmAction('核对等级去向，再点「应用」','确认目标是部队一，三人接收的等级、体力和战法都与预览一致，再在游戏里点「应用」。若提示操作太频繁，等 1 秒，确认尚未生效再重试。','applied','已应用并核对'),
  applied:()=>{if(task.checkFive&&!state.status)advance()},
- next:()=>{if(!task.checkFive)advance()},recheck:()=>change({}),wait:()=>change({status:'wait'}),lost:()=>change({status:'recover'}),
+ next:()=>{if(!task.checkFive)advance(task.id==='gold'?{stopEarly:false}:{})},recheck:()=>change({}),wait:()=>change({status:'wait'}),lost:()=>change({status:'recover'}),
  win:()=>change({status:'win',wins:{...state.wins,[task.id]:(state.wins[task.id]||0)+1}}),
  fighting:()=>{if(state.status!=='fighting')change({status:'fighting'})},
  leave:()=>confirmAction('结束本组出征？','本次未拿下的地不会记入战果。','next','确认停手'),
@@ -185,7 +200,7 @@ const commands={
  redo:()=>confirmAction('从这里重做？','从这一步起重新记录，之前的确认保留。','go-'+view,'确认重做'),
  reset:()=>confirmAction('重新开始第二日教程？','只清空本教程进度和战果，保留体力输入。','clear','重新开始'),
  clear:()=>{state=start();update()},
- calc:calculator,empty:()=>fill([]),example:()=>fill([62,62,62,51,51,51,60,40,60]),
+ calc:calculator,empty:()=>fill([]),example:()=>fill(staminaExample.flatMap(team=>team.values)),
  skills:()=>show('诸葛蛮 · 雁形阵','<p>首日南华蛮或貂蝉蛮转队前，先核对雁形阵、武将和战法。开十一时 SP 诸葛亮临时改带《保境安民》，开十二换回《空城计》。一键应用前确认左侧三名主将原等级均为 5 级。</p>'+table(formations)+picture(495)),
  source:()=>show('视频来源','<h3>小仔哥321 · S19</h3><p><a target="_blank" rel="noopener noreferrer" href="'+sourceURL+'">S19开荒第二天必看技巧，一拖二保姆级教学！</a></p><p>00:07 早间任务，00:39 开地与屯田，04:57 分队，07:34 置换，09:21 体力配平，10:19 下午建筑。截图时间对应原片。</p><p>第三组按前两组的操作推演。体力工具是辅助计算，以游戏预览为准。教学进度只保存在本机。</p>'),
  share:()=>{

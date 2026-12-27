@@ -220,3 +220,12 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 }
 @media(max-width:420px){.meta b svg,nav button:not(:last-child) i{display:none}}
 @media(max-width:360px){.meta button{font-size:0}.meta button svg{display:inline-block;font-size:1.1rem}.meta button{width:32px}.meta .row span{font-size:.74rem}.numbers{grid-template-columns:3.7em repeat(3,minmax(0,1fr))}}
+
+#exitScreen{color:var(--red);white-space:nowrap}
+@media(max-width:530px){
+ .top:has(#exitScreen:not([hidden])) nav{gap:9px}
+ .top:has(#exitScreen:not([hidden])) nav button:not(:last-child) i{display:none}
+}
+@media(max-width:365px){
+ .top:has(#exitScreen:not([hidden])) .brand b{display:none}
+}

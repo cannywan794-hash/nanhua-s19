@@ -4,6 +4,13 @@ const formations=[
  ['孟获','雄护南疆 · 金城汤池 · 步步为营',495],
  ['SP 诸葛亮','星罗棋布 · 折冲御侮 · 空城计',495]
 ];
+// Team order and current stamina from the three consecutive views at 09:59–10:04.
+const staminaExample=[
+ {label:'A 队',t:599,values:[52,52,62]},
+ {label:'B 队',t:602,values:[51,51,41]},
+ {label:'C 队',t:604,values:[50,40,60]}
+];
+const staminaRefs=staminaExample.map(({label,t})=>[label,t]);
 const options=[['abc','123 · 三队轮换'],['ab','221＋112 · 两队轮换'],['solo','暂不拖带']];
 function lesson(mode='abc',route={}){
  const two=mode==='ab',tasks=[];
@@ -75,7 +82,7 @@ function lesson(mode='abc',route={}){
    rows:[['二队','内城剩余八级及以上给二队，体力快满先打八。',322],['三队','八级以下的地留给三队。',339],['金书','若金书已解锁在第一格，25 级就能用。核对诸葛亮和孟获的槽位。',350]],
    note:'25 级是作者建议的练级目标。后面的 37、32、29 级是录像举例。'});
  if(!two)add('balance',370,'把三队体力配平','按一队 A、二队 B、三队 C 记录。每组各用一个位置，每次打地按三人各扣 20 体力估算。先看哪三人能一起出征。',{
-   note:'一队三人各恢复 20 体力，若二、三队也够用，拆开最多可打三次。看游戏预览核对实际消耗。',calc:true,ok:'已排好轮换顺序'});
+   note:'一队三人各恢复 20 体力，若二、三队也够用，拆开最多可打三次。看游戏预览核对实际消耗。',calc:true,refs:staminaRefs,ok:'已排好轮换顺序'});
  else add('pairs',414,'六人分成两组','先标记一队的 A1、A2、A3 和二队的 B1、B2、B3。每人只用一次，先核对每组最低体力。',{
    rows:[['221','B1、B2 加 A1'],['112','A2、A3 加 B3']],
    note:'作者给出 221＋112 的组成。下面的配将操作借用 123 演示，人员位置为示例。'});
