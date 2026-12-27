@@ -1,0 +1,255 @@
+const $=s=>document.querySelector(s), panel=$('#panel'), KEY='nanhua-s19.v2';
+const icons={
+ share:'<path d="M9 8 4 12l5 4M6 12h12M14 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5" transform="rotate(90 12 12)"/>',
+ book:'<path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/>',
+ clock:'<circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/>',
+ more:'<path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/>',
+ flag:'<path d="M5 22V3m0 1c6-5 9 5 16 0v11c-7 5-10-5-16 0"/>',
+ list:'<path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/>',
+ check:'<path d="m4 12 5 5L20 6"/>',
+ x:'<path d="M6 6l12 12M6 18 18 6"/>',
+ tip:'<path d="M9 17c0-3-4-4-4-9a7 7 0 0 1 14 0c0 5-4 6-4 9zm1 4h4"/>',
+ expand:'<path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>',
+ help:'<circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1.2-1 2M12 17h.01"/>',
+ saved:'<path d="M12 2 4 5v7q0 6 8 10 8-4 8-10V5zM8 12l3 3 5-6"/>',
+ pin:'<path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.5"/>',
+ photo:'<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m2 17 6-6 4 4 3-3 7 6"/><circle cx="16" cy="8" r="1"/>'
+};
+function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[k]+'</svg>'}
+document.querySelectorAll('[data-icon]').forEach(i=>i.innerHTML=icon(i.dataset.icon));
+const pad=n=>('0'+n).slice(-2),time=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60)), photo=t=>'shots/'+t+'.webp';
+function fresh(){return {id:'needle',choices:{},history:[],timers:{},skipped:[],mode:'',exercise:'',count:0}}
+let state=fresh(),saved=true,steps,pos,task;
+// Map earlier per-general and per-plot progress to the current task, including undo.
+function mergeSavedSteps(d){
+ const aliases={
+   swap1:'store15',swap2:'store15',swap5:'restore10',swap6:'restore10',a1:'round1',a2:'round1',
+   keep0:'keep',keep1:'keep',keep2:'keep',give0:'give',give1:'give',give2:'give',
+   liu:'peachPoints',guan:'peachPoints',zhang:'peachPoints',off1:'diao',
+   zpoints:'dpoints',mpoints:'dpoints',tenLiu:'tenPoints',tenGuan:'tenPoints',tenZhang:'tenPoints',
+   points5b:'points5',points5c:'points5',army5:'points5',mount:'equip',
+   z20:'p20',n20:'p20',farm1:'farms',mid2:'midTeams',mid3:'midTeams'
+ };
+ const merged=id=>aliases[id]||id.replace(/^g(14|22|35|57|65|73|96|104|160|226|298)-[0-3]$/,'batch$1')
+   .replace(/^(build[0-9])-[0-2]$/,'$1').replace(/^(dskills|pskills|book|resetP)[0-2]$/,'$1')
+   .replace(/^house[0-6]$/,'houses').replace(/^farm2-[1-3]$/,'farms');
+ const snapshots=[...d.history,d];
+ for(const step of snapshots){
+   const id=merged(step.id);
+   if(id!==step.id||['clear4','clear7','all8'].includes(id))Object.assign(step,{id,mode:step.mode==='hold'?'hold':'',exercise:'',count:0});
+   step.skipped=[...new Set(step.skipped.map(merged))].filter(x=>x!==id);
+ }
+ d.history=d.history.filter((step,i)=>{
+   const next=snapshots[i+1];
+   return step.id!==next.id||step.mode!==next.mode||step.exercise!==next.exercise||step.count!==next.count;
+ });
+}
+try{
+ const d=JSON.parse(localStorage.getItem(KEY));
+ if(d?.history)mergeSavedSteps(d);
+ if(d?.history&&d.choices&&(d.id==='end'||route(d.choices).some(x=>x.id===d.id)))state=d
+}catch{saved=false}
+function save(){
+ try{localStorage.setItem(KEY,JSON.stringify(state));saved=true}catch{saved=false}
+ $('#save').innerHTML=saved?icon('saved')+'已保存在本机':'无法保存，请勿关闭页面';
+}
+function stageList(){
+ return phases.map((n,i)=>{
+ const tasks=steps.filter(s=>s.phase===i),active=task?.phase===i,past=!task||i<task.phase;
+ const done=past&&!tasks.some(s=>state.skipped.includes(s.id));
+ return '<button data-phase="'+i+'" title="跳到「'+n+'」第一步" class="stage '+(active?'active':done?'past':'')+'" '+(active?'aria-current="step"':'')+'><span>'+(done?icon('check'):i+1)+'</span>'+n+'<small>'+(active?'进行中':past&&!done?'未完成':'')+'</small></button>'
+ }).join('')
+}
+function picture(t){return '<button class="shot" data-photo="'+t+'" aria-label="放大原视频截图 '+time(t)+'"><img src="'+photo(t)+'" alt="原视频 '+time(t)+' 的游戏画面"><span>'+icon('photo')+'视频截图 · '+time(t)+'</span><i>'+icon('expand')+'</i></button>'}
+function skillList(lines){return '<div class="lineup">'+lines.map(v=>{let [name,skill]=v.split('  ');return '<div><b>'+name+'</b>'+skill+'</div>'}).join('')+'</div>'}
+const results=[['win','已拿下'],['wait','还在打'],['lose','没拿下']];
+function currentView(){
+ const {mode,exercise,count}=state, t={...task}, g=t.gate;
+ if(t.entry){
+   t.options=[['yes','三人都是 33 级'],['pending','还没到或仍用南华']];
+   if(mode==='pending')Object.assign(t,{title:'南华转貂蝉 · 衔接待实测',body:'先保留现有队伍。若已具备 33 级貂蝉、孟获、祝融，再回来核对。',note:'可以直接去安排睡前挂机。跳过的托带会保留为未完成。',options:[['check','重新核对'],['bed','先去睡前挂机']]});
+   return t;
+ }
+ if(t.swap){
+   t.options=[['done','已置换并核对'],['hold','预览不符']];
+   if(mode==='hold')Object.assign(t,{title:'先暂停置换',note:'不要确认。仔细看双方等级、体力和实际消耗，核对后再操作。',options:[['check','重新核对'],...(t.phase===8?[['bed','先去睡前挂机']]:[])]});
+   return t;
+ }
+ if(g){
+   if(!exercise){
+     t.options=[['done',g.ok],['practice',g.again]];
+     if(count)t.note='本步已成功 '+count+' 次。请按游戏里的实际状态重新确认。';
+     if(mode==='choose'){
+       t.title=t.id==='reach25'?'选择补到 25 级的方式':'选择补到 24 级的方式';
+       t.body=t.id==='reach25'?'打七可以稳一些。继续无兵营开八要留意战损。':'录像中回内城省兵。若兵力充足，也可以继续出城打七。';
+       t.options=g.routes.map(([key,label])=>[key,label]);
+     }
+     return t;
+   }
+   const route=g.routes?.find(r=>r[0]===exercise);
+   t.battle=true;t.t=route?.[2]??g.at;t.body=route?.[3]??g.practice;
+   t.title=route?.[1]??(g.guess?'补一次经验':g.again==='还没到，补经验'?'打内城六或扫荡外城六':g.again);
+   t.note=g.guess?'【推测】录像没有演示未达标时的补法。打完回到刚才的等级检查。':'本步已成功 '+count+' 次。每次结算后重新核对。';
+ }
+ if(t.battle){
+   t.options=results;
+   if(mode==='wait'){
+     t.note='还在交战，暂不记进度。等全部守军结算，再确认这块地的最终结果。';
+     t.title='等待结算 · '+t.title;
+   }
+   if(mode==='recover'){
+     t.title=t.id==='first8'?'首开八 · 回城整补':'回城整补 · '+t.title;
+     t.body='先补兵和补给，核对体力、战法与守军。整补后回到同一块地重试。';
+     t.note='【推测】战损过高时先暂停出征，核对配置和可用兵力。这一块还没计入进度。';
+     if(t.id==='first8'){
+       t.t=195;t.body='补齐兵力和补给，检查战法等级，尤其是南华的折冲御侮。准备好后重试这块内城八。';
+       t.note='原片首次未拿下，再战成功。成功后的画面中折冲御侮为 9 级，录像未说明重试必须升到 9 级。';
+     }
+     t.options=[['retry','已整补，重试这块地']];
+   }
+   if(mode==='retry'){
+     t.title='重试 · '+t.title;
+     if(t.id==='first8')t.t=185;
+   }
+ }
+ return t;
+}
+function taskRows(rows){
+ if(!rows)return '';
+ return '<div class="taskRows">'+rows.map(([who,what,at])=>{
+   const content='<b>'+who+'</b><span>'+what+'</span>';
+   return at?'<button data-photo="'+at+'" title="查看'+who+'的录像截图">'+content+icon('photo')+'</button>':'<div>'+content+'</div>';
+ }).join('')+'</div>';
+}
+function tip(note){
+ if(!note)return '';
+ const guess=note.startsWith('【推测】');
+ return '<div class="note">'+icon('tip')+'<div><strong>'+(guess?'推测':'提示')+'</strong>'+note.replace('【推测】','')+'</div></div>';
+}
+function render(){
+ steps=route(state.choices);pos=state.id==='end'?steps.length:steps.findIndex(t=>t.id===state.id);task=steps[pos];
+ const done=pos-state.skipped.length,pct=(done?Math.max(1,Math.floor(done*100/steps.length)):0)+'%';
+ $('#bar').style.width=pct;$('#percent').textContent=pct;
+ $('#chapters').innerHTML=stageList();
+ $('#mobile').innerHTML='<span>'+icon('list')+'开荒进度 <b>'+pct+'</b></span><span>'+(task?'阶段 '+(task.phase+1)+' / '+phases.length+' · '+phases[task.phase]:'已到终点')+'</span>';
+ const back='<button class="btn" data-do="back" '+(state.history.length?'':'disabled')+'>上一步</button>';
+ if(!task){
+   const night=steps.some(s=>s.phase===8&&state.skipped.includes(s.id))?'夜间托带未完成。':'';
+   $('#task').innerHTML='<div class="meta"><b>'+icon('flag')+' 首日收尾</b><button data-do="directory">查看流程</button></div><div class="mainbody"><h2>'+(state.skipped.length?'已到达指引终点':'首日开荒完成')+'</h2><div class="copy"><p>已确认 '+done+' 个步骤。'+night+(state.skipped.length?'共有 '+state.skipped.length+' 步跳过，可在流程中查看。':'')+'<br>睡前再看一眼，确认三、四队正在挂机吃经验。</p></div></div><div class="actions">'+back+'<button class="btn primary" data-do="reset">重新开始</button></div>';save();return
+ }
+ const t=currentView(),phase=steps.filter(x=>x.phase===t.phase),num=phase.indexOf(task)+1;
+ const title='<div class="meta"><div class="row"><b>'+icon('flag')+phases[t.phase]+'</b><span>第 '+num+' / '+phase.length+' 步</span></div><button data-do="phase">'+icon('list')+'步骤清单</button></div>';
+ const intro=[t.phase===8?'S17 录像':'',t.rows?'':t.team].filter(Boolean).join('　');
+ const copy='<div class="copy">'+(intro?'<div class="knot">'+intro+'</div>':'')+'<h2>'+t.title+'</h2>'+(t.path?'<div class="path">'+icon('pin')+t.path.replaceAll(' / ',' <span>›</span> ')+'</div>':'')+(t.body?'<p>'+t.body+'</p>':'')+taskRows(t.rows)+'</div>';
+ const controls=t.options?t.options.map(([v,l],i)=>'<button class="btn '+(i?'':'primary')+'" data-choice="'+v+'">'+l+'</button>').join(''):'<button class="btn primary" data-do="next">'+icon('check')+(t.ok||'确认完成，下一步')+'</button>';
+ $('#task').innerHTML=title+'<div class="mainbody"><div class="grid">'+copy+picture(t.t)+'</div>'+tip(t.note)+'</div><div class="actions '+(t.options===results?'battle':'')+'">'+back+'<div class="tools">'+controls+'</div></div>';
+ save();
+}
+// Store one snapshot per real change, including waiting, failed attempts and rechecks.
+function commit(changes){
+ const {history,timers,...prior}=state;
+ history.push(prior);
+ Object.assign(state,changes);
+ update();
+}
+function move(id,choices=state.choices,skipped=state.skipped){
+ commit({id,choices,skipped,mode:'',exercise:'',count:0});
+}
+function update(){
+ panel.close();render();
+ const box=$('#task').getBoundingClientRect();
+ if(box.top<0||box.bottom>innerHeight)$('#task').scrollIntoView({block:'start'});
+}
+function next(choice){
+ const t=currentView();
+ if(t.options&&!t.options.some(([key])=>key===choice))return;
+ if(choice==='bed')return jump(steps.findIndex(s=>s.id==='mid1'));
+ if(choice==='check')return commit({mode:''});
+ if(choice==='pending'||choice==='hold'||choice==='wait'||choice==='retry'){
+   if(state.mode!==choice)commit({mode:choice});
+   return;
+ }
+ if(choice==='lose')return commit({mode:'recover'});
+ if(choice==='win'&&task.gate)return commit({mode:'',exercise:'',count:state.count+1});
+ if(choice==='practice'&&task.gate.routes)return commit({mode:'choose'});
+ if(choice==='practice'||state.mode==='choose')return commit({mode:'',exercise:choice});
+ const c=(task.options||task.entry)?{...state.choices,[task.id]:choice}:state.choices;
+ const r=route(c),idx=r.findIndex(v=>v.id===task.id);
+ move(r[idx+1]?.id||'end',c);
+}
+function jump(i){
+ if(!steps[i]||i===pos){panel.close();return}
+ const prior=steps.slice(0,i),ids=new Set(prior.map(t=>t.id));
+ const c=Object.fromEntries(Object.entries(state.choices).filter(([id])=>ids.has(id)));
+ const skipped=[...state.skipped.filter(id=>ids.has(id)),...steps.slice(pos,i).map(t=>t.id)];
+ move(steps[i].id,c,[...new Set(skipped)]);
+}
+
+function modal(title,body,large=false){
+ panel.className=large?'large':'';panel.innerHTML='<div class="head"><strong id="modalTitle">'+title+'</strong><button data-do="close" aria-label="关闭">'+icon('x')+'</button></div>'+(large?body:'<div class="inside">'+body+'</div>');
+ if(!panel.open)panel.showModal();panel.scrollTop=0;
+}
+function chapter(i){
+ const restricted=i===8&&state.choices.night!=='yes';
+ const arr=steps.filter(t=>t.phase===i&&(!restricted||t.entry));
+ const hint=restricted?'先确认已有 33 级貂蝉、孟获、祝融，再展开托带步骤。':'点选步骤直接跳转。跳过的步骤不计为完成，点「上一步」可撤回。';
+ const rows=arr.map((t,j)=>{
+   const index=steps.indexOf(t);
+   const status=state.skipped.includes(t.id)?'跳':index<pos?'✓':j+1;
+   return '<button class="line '+(task===t?'current':'')+'" data-jump="'+index+'"><b>'+status+'</b>'+t.title+'</button>';
+ });
+ modal(phases[i]+' · 步骤清单','<p>'+hint+'</p>'+rows.join('')+'<button class="btn full" data-do="directory">全部阶段</button>');
+ panel.querySelector('.current')?.scrollIntoView({block:'nearest'});
+}
+function confirmBox(title,copy,label,attrs){modal(title,'<p>'+copy+'</p><div class="foot"><button class="btn" data-do="close">取消</button><button class="btn primary" '+attrs+'>'+label+'</button></div>')}
+const publicUrl='https://cannywan794-hash.github.io/nanhua-s19/';
+function sharePanel(){
+ const offline=typeof standaloneFrames!=="undefined";
+ const link=offline?location.href:"offline.html";
+ modal("分享开荒指引",'<div class="sharebox"><img src="img/share.png" alt="扫码打开开荒指引"><strong>扫码直接开始</strong><p>进度保存在各自设备。链接打不开时可转发下方的单文件版。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="南华蛮开荒指引.html" href="'+encodeURI(link).replaceAll('"','%22')+'">保存单文件版</a></details>');
+}
+async function copyLink(){
+ const btn=panel.querySelector('[data-do=copy]');
+ try{await navigator.clipboard.writeText(publicUrl);btn.textContent='已复制链接'}catch{
+ const input=panel.querySelector('input');input.focus();input.select();btn.textContent=document.execCommand('copy')?'已复制链接':'请手动复制';
+ }
+}
+const commands={
+ share:sharePanel,copy:copyLink,native:async()=>{try{await navigator.share({title:document.title,url:publicUrl})}catch(e){if(e.name!=='AbortError')copyLink()}},
+
+ next:()=>next(),back:()=>{if(state.history.length){Object.assign(state,state.history.pop());update()}},
+ close:()=>panel.close(),
+ prep:()=>modal('准备清单','<p>按阶段准备，开局只需看第一项。</p>'+[
+ ['落地','探龙针、赛季商店物资、紫色破虏马。记下烤鸡倒计时。'],
+ ['低级地轮换','桃园用刘备、关羽、张飞。另一队用貂蝉、祝融夫人、孟获。备好恩威并行、十面埋伏、战八方。'],
+ ['开五与置换','南华老仙、董卓、袁绍，另备两名不同的 5 级蓝将。核对金城汤池、胜敌益强、折冲御侮。'],
+ ['20 级以后','横征暴敛、蹈锋饮血、锐不可当。25 级核对韬略。'],
+ ['夜间托带 · S17','已有 33 级貂蝉、孟获、祝融。5 级钟繇、臧霸、曹真暂存等级，另留曹洪、郭淮。核对空城计、步步为营。'],
+ ['睡前','准备三、四队要挂机练级的武将。']
+ ].map(([name,body])=>'<h3>'+name+'</h3><p>'+body+'</p>').join('')),
+ phase:()=>chapter(task.phase),directory:()=>modal('开荒进度',stageList()),
+ builds:()=>modal('战法速查','<p>数字为录像中的战法等级。孟获加统率，祝融加武力，南华加智力。</p>'+builds.map(([t,n,...list],i)=>'<details '+(i===Math.max(0,builds.findLastIndex(b=>b[0]<=(task?.t||0)))?'open':'')+'><summary>'+n+'</summary>'+skillList(list)+picture(t)+'</details>').join('')),
+ timers:()=>modal('首日时间表','<p>按游戏开服时间核对。完成后手动勾选，记录会保留在本机。</p>'+timers.map(([t,title,desc],i)=>i===1&&(pos<=steps.findIndex(s=>s.id==="nine")||state.skipped.includes("nine"))?"":'<label><input type="checkbox" data-time="'+i+'" '+(state.timers[i]?'checked':'')+'><div><strong>'+t+' · '+title+'</strong><small>'+desc+'</small></div></label>').join('')),
+ settings:()=>modal('更多设置','<button class="line" data-do="directory">'+icon('list')+'全部阶段与步骤</button><button class="line" data-do="help">'+icon('help')+'使用说明与视频来源</button><button class="line" data-do="reset">重新开始</button>'),
+ reset:()=>confirmBox('重新开始？','将清空这台设备上当前版本的步骤、计数和时间表记录。','清空进度','data-do="clear"'),
+ clear:()=>{state=fresh();update()},
+
+ help:()=>modal('使用说明','<h3>每次只操作当前一步</h3><p>在游戏里完成后再确认。应用不会读取游戏状态或代你操作。同一组加点、战法或打地全部完成后确认一次。已完成的部分无需重做。单块地按最终结果反馈，只有「已拿下」才计入进度。补经验后再确认等级。点图可放大。</p><h3>进度与回退</h3><p>百分比按当前路线已确认的步骤计算，跳过的步骤不计。点阶段名直达该阶段第一步，点「步骤清单」可直接选某一步。「上一步」可撤回跳转或确认。浏览器本地保存，网页版和离线版各自记录。</p><h3>适用范围</h3><p>取自谋圣卧龙《三谋S19先锋服满红中品开荒盛宴来了，南华蛮暴力开荒！》 BV13TSYzHE16。配图时间取自原片，点击可看大图。04:23 起托带为 S17 示例。游戏版本、红度、体力和守军不同都会影响结果。</p><p>标注「推测」的内容为补充建议。南华转貂蝉的衔接待实测。购买、重置和置换以游戏内预览为准。</p>')
+};
+document.addEventListener('click',e=>{
+ const button=e.target.closest('button');if(!button||button.disabled)return;
+ const d=button.dataset;
+ if(button.closest('.actions')&&e.detail>1)return;
+ if(d.do)commands[d.do]();
+ else if(d.choice)next(d.choice);
+ else if(d.phase!==undefined)jump(steps.findIndex(t=>t.phase===+d.phase));
+ else if(d.jump!==undefined)jump(+d.jump);
+ else if(d.photo){
+ const viewer=document.createElement('dialog');viewer.className='large';viewer.innerHTML='<div class="head"><strong>原视频 · '+time(+d.photo)+'</strong><button aria-label="关闭大图">'+icon('x')+'</button></div><img alt="游戏画面" src="'+photo(d.photo)+'">';
+ document.body.append(viewer);viewer.addEventListener('close',()=>viewer.remove());viewer.onclick=()=>viewer.close();viewer.showModal();
+ }
+
+});
+panel.addEventListener('change',e=>{if(e.target.dataset.time){state.timers[e.target.dataset.time]=e.target.checked;save()}});
+panel.addEventListener('click',e=>{if(e.target===panel&&e.target.getBoundingClientRect().top>e.clientY)panel.close()});
+render();
