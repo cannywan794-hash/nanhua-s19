@@ -1,0 +1,190 @@
+const $=s=>document.querySelector(s),panel=$('#panel');
+const key='beijing.s19.lesson123.v1',strengthKey=key+'.strength';
+const home='https://cannywan794-hash.github.io/nanhua-s19/',shareURL=home+'day2/';
+const sourceURL='https://www.bilibili.com/video/BV1aXSxziEwM/';
+const frame=t=>'shots/'+t+'.webp';
+const stamp=t=>[Math.floor(t/60),t%60].map(n=>String(n).padStart(2,'0')).join(':');
+const start=()=>({id:'start',mode:'abc',done:[],wins:{},status:'',history:[]});
+let state=start(),view=null,steps,task,saved=true;
+try{
+ const prev=JSON.parse(localStorage.getItem(key));
+ if(prev&&Array.isArray(prev.history)&&options.some(([m])=>m===prev.mode)&&(prev.id==='end'||lesson(prev.mode).some(t=>t.id===prev.id)))state=prev;
+}catch{saved=false}
+function save(){
+ try{localStorage.setItem(key,JSON.stringify(state));saved=true}catch{saved=false}
+ $('#save').innerHTML=icon('saved')+(saved?'进度已存本机':'暂时无法保存');
+}
+function change(patch){
+ const {history,...before}=state;
+ state={...before,status:'',...patch,history:[...history.slice(-159),before]};
+ update();
+}
+function update(){
+ panel.close();view=null;render();
+ const target=$('#task'),r=target.getBoundingClientRect();
+ if(r.top<0||r.bottom>innerHeight)target.scrollIntoView({block:'start'});
+}
+const button=(a,label,main=false)=>'<button class="btn'+(main?' primary':'')+'" data-act="'+a+'">'+label+'</button>';
+function picture(t){
+ return '<button class="shot" data-img="'+t+'" aria-label="放大视频截图 '+stamp(t)+'"><img src="'+frame(t)+'" alt="小仔哥321 录像 '+stamp(t)+'"><span>'+icon('photo')+'视频截图 · '+stamp(t)+'</span><i>'+icon('expand')+'</i></button>';
+}
+function table(rows=[]){
+ return '<div class="taskRows">'+rows.map(([who,what,t])=>{
+   const body='<b>'+who+'</b><span>'+what+'</span>';
+   return t?'<button data-img="'+t+'">'+body+icon('photo')+'</button>':'<div>'+body+'</div>';
+ }).join('')+'</div>';
+}
+function directories(){
+ return [...new Set(steps.map(s=>s.group))].map((group,i)=>{
+   const items=steps.filter(s=>s.group===group);
+   const complete=items.every(s=>state.done.includes(s.id)),active=task?.group===group;
+   const to=items.find(t=>t.id===state.id)||items.find(t=>!state.done.includes(t.id))||items[0];
+   return '<button class="stage '+(active?'active':complete?'past':'')+'" data-go="'+to.id+'"><span>'+(complete?icon('check'):i+1)+'</span>'+group+'<small>'+(active?(view?'回看':'进行中'):'')+'</small></button>';
+ }).join('');
+}
+function show(title,content){
+ panel.className='';panel.innerHTML='<div class="head"><strong id="dialog-title">'+title+'</strong><button aria-label="关闭" data-act="close">'+icon('x')+'</button></div><div class="inside">'+content+'</div>';
+ if(!panel.open)panel.showModal();panel.scrollTop=0;
+}
+function confirmAction(title,detail,action,label){
+ show(title,'<p>'+detail+'</p><div class="foot">'+button('close','取消')+button(action,label,true)+'</div>');
+}
+function controls(t){
+ if(view)return button('resume','返回当前进度',true)+button('redo','从这里重做');
+ if(t.choose)return options.map(([k,label],i)=>button('pick-'+k,label,!i)).join('');
+ if(state.status==='wait')return button('recheck','重新核对',true);
+ if(t.fight){
+   if(state.status==='recover')return button('recheck','已整补，重新出征',true)+button('leave','本组停手');
+   if(state.status==='win')return button('next','结束本组',true)+button('recheck','体力够，再打一块');
+   return button('win','已拿下',true)+button('fighting','还在打')+button('lost','没拿下');
+ }
+ if(t.swap)return button('next','已置换并核对',true)+button('wait','预览不符');
+ return button('next',t.ok||'已完成，下一步',true)+(t.ready?button('wait','暂未满足'):'');
+}
+function render(){
+ steps=lesson(state.mode);task=steps.find(t=>t.id===(view||state.id));
+ const pct=Math.floor(100*state.done.length/steps.length)+'%';
+ $('#percent').textContent=pct;$('#bar').style.width=pct;
+ $('#chapters').innerHTML=directories();
+ $('#mobile').innerHTML='<span>'+icon('list')+' 教学进度 '+pct+'</span><span>'+(task?.group||'本轮结束')+'</span>';
+ const back='<button class="btn" data-act="back" '+(!state.history.length?'disabled':'')+'>上一步</button>';
+ const meta='<div class="meta"><div class="row"><b>'+icon('flag')+(task?.group||'本轮结束')+'</b><span>第 '+(task?steps.indexOf(task)+1:steps.length)+' / '+steps.length+' 步</span></div><button aria-label="步骤清单" data-act="list">'+icon('list')+'步骤清单</button></div>';
+ if(!task){
+   const missed=steps.filter(t=>!state.done.includes(t.id));
+   const wins=Object.values(state.wins).reduce((a,b)=>a+b,0);
+   $('#task').innerHTML=meta+'<div class="mainbody copy"><h2>'+(missed.length?'本轮已收尾':'本轮教学完成')+'</h2><p>已确认 '+state.done.length+' 步。'+(state.mode==='solo'?'':('共记录拿下 '+wins+' 块九级地。'))+(missed.length?'另有 '+missed.length+' 步未确认，可以回看清单。':'')+'</p></div><div class="actions">'+back+'<div class="tools">'+button('reset','开始新一轮',true)+button('home','返回首页')+'</div></div>';save();return;
+ }
+ const t=task,status=view?'':state.status;
+ const notice=({wait:t.wait||'先取消置换。核对等级、体力和置换消耗，确认无误再继续。',recover:'先回城补兵、核对战损和守军。若已不够再打，可选择本组停手。',fighting:'等待全部守军结算，暂不计入战果。',win:'已计入本组。核对最低体力、补给和兵力后再决定是否继续。'})[status]||t.note;
+ const refs=t.refs?'<div class="refs">'+t.refs.map(([label,n])=>'<button data-img="'+n+'">'+icon('photo')+label+'</button>').join('')+'</div>':'';
+ const summary=t.fight?'<div class="tally">本组已拿下 '+(state.wins[t.id]||0)+' 块</div>':'';
+ const intro=t.choose?'诸葛蛮 · 雁形阵':t.group==='第三组 · 123'?'按前两组推演 · 参考配图':options.find(o=>o[0]===state.mode)[1];
+ const review=view?'<div class="reviewBar"><strong>回看 · 进度不变</strong><button data-act="resume">返回当前进度</button></div>':'';
+ const desc='<div class="copy"><div class="knot">'+intro+'</div><h2>'+t.title+'</h2><p>'+t.body+'</p>'+(t.rows?table(t.rows):'')+(t.calc?'<button class="inlineCalc" data-act="calc">'+icon('list')+'输入体力，计算搭配</button>':'')+summary+'</div>';
+ const battle=t.fight&&!view&&(!status||status==='fighting');
+ $('#task').innerHTML=meta+review+'<div class="mainbody"><div class="grid">'+desc+'<div>'+picture(t.t)+refs+'</div></div>'+(notice?'<div class="note">'+icon('tip')+'<div>'+notice+'</div></div>':'')+'</div><div class="actions '+(battle?'battle':'')+'">'+(view?'':back)+'<div class="tools">'+controls(t)+'</div></div>';
+ if(!view)save();
+}
+function advance(mode=state.mode){
+ const route=lesson(mode),i=route.findIndex(s=>s.id===state.id);
+ change({mode,id:route[i+1]?.id||'end',done:[...new Set([...state.done,state.id])]});
+}
+function go(id){
+ const index=steps.findIndex(s=>s.id===id),pos=steps.findIndex(s=>s.id===state.id);
+ if(index<0)return;
+ if(id===state.id)return update();
+ if(state.id==='end'||index<pos){panel.close();view=id;render();return}
+ confirmAction('前往「'+steps[index].title+'」？','中间未确认的步骤不会计为完成。'+(pos===0?'将按 123 三队轮换展示。':''),'go-'+id,'确认前往');
+}
+function jump(id){
+ const before=steps.slice(0,steps.findIndex(s=>s.id===id)).map(t=>t.id);
+ change({id,done:state.done.filter(k=>before.includes(k)),wins:Object.fromEntries(Object.entries(state.wins).filter(([k])=>before.includes(k)))});
+}
+function list(){
+ show('步骤清单',steps.map((s,i)=>'<button class="line '+(s===task?'current':'')+'" data-go="'+s.id+'"><b>'+(state.done.includes(s.id)?'✓':i+1)+'</b>'+s.title+'</button>').join(''));
+ panel.querySelector('.current')?.scrollIntoView({block:'nearest'});
+}
+// Each outing uses one member of each group. Allocate to the highest
+// remaining stamina first, then pair the longest runs to reduce swaps.
+function plan(values){
+ const teams=[0,1,2].map(g=>values.slice(3*g,3*g+3).map((value,i)=>({name:'ABC'[g]+(i+1),value,count:0})));
+ const total=Math.min(...teams.map(m=>m.reduce((s,v)=>s+Math.floor(v.value/20),0)));
+ for(const members of teams){
+   for(let k=0;k<total;k++){
+     const pick=members.reduce((a,b)=>a.value>b.value||(a.value===b.value&&a.count<=b.count)?a:b);
+     pick.value-=20;pick.count++;
+   }
+ }
+ const slots=teams.map(m=>m.slice().sort((a,b)=>b.count-a.count).flatMap(v=>Array(v.count).fill(v.name)));
+ const groups=[];
+ for(let k=0;k<total;k++){
+   const name=slots.map(s=>s[k]).join(' + ');
+   if(groups.at(-1)?.name===name)groups.at(-1).count++;else groups.push({name,count:1});
+ }
+ return {total,groups,teams};
+}
+function calculate(){
+ const fields=[...panel.querySelectorAll('.numbers input')];
+ const values=fields.map(i=>i.value.trim()===''?NaN:Number(i.value));
+ const output=$('#answer');
+ if(values.some(v=>!Number.isInteger(v)||v<0||v>200)){output.textContent='填入三队共九个 0 至 200 的整数，按队内顺序记录。';return}
+ const {teams,total,groups}=plan(values);
+ output.innerHTML='<strong>'+(total?'按当前体力最多出征 '+total+' 次':'有一队无人够 20 体力，先等恢复')+'</strong>'+groups.map(g=>'<div><b>'+g.name+'</b><span>打 '+g.count+' 次</span></div>').join('')+'<small>按原顺序预计剩余体力<br>'+teams.map((team,i)=>'ABC'[i]+' 队　'+team.map(v=>v.value).join(' / ')).join('<br>')+'</small>';
+}
+function inputChanged(){
+ try{localStorage.setItem(strengthKey,JSON.stringify([...panel.querySelectorAll('.numbers input')].map(i=>i.value)))}catch{}
+ calculate();
+}
+function fill(values){
+ panel.querySelectorAll('.numbers input').forEach((el,i)=>el.value=values[i]??'');
+ inputChanged();
+}
+function calculator(){
+ let stored=[];
+ try{stored=JSON.parse(localStorage.getItem(strengthKey))||[]}catch{}
+ show('123 · 体力配平','<div class="scalc">A、B、C 对应一、二、三队。按游戏中从左到右的顺序填入当前体力，每次各用一人。<div class="numbers"><span></span><span>位置 1</span><span>位置 2</span><span>位置 3</span>'+['A','B','C'].map(g=>'<b>'+g+' 队</b>'+[1,2,3].map(i=>'<input aria-label="'+g+i+' 体力" type="number" inputmode="numeric" min="0" max="200" placeholder="'+g+i+'">').join('')).join('')+'</div><div class="calcHead"><button data-act="example">填入视频示例</button><button data-act="empty">清空输入</button></div><div class="plan" aria-live="polite" id="answer"></div>按每人每次 20 体力，优先用足次数，再尽量平衡各队余量。未计恢复、置换变化和战损，每趟出发前请更新实际值。<div class="refs"><button data-img="602">看片尾示例</button></div></div>');
+ fill(Array.isArray(stored)?stored:[]);
+}
+function homePage(){
+ if(window.parent!==window&&location.href==='about:srcdoc'){parent.postMessage('s19-day2-home','*');return}
+ location.href=location.protocol==='file:'?home:'../';
+}
+const commands={
+ next:()=>advance(),recheck:()=>change({}),wait:()=>change({status:'wait'}),lost:()=>change({status:'recover'}),
+ win:()=>change({status:'win',wins:{...state.wins,[task.id]:(state.wins[task.id]||0)+1}}),
+ fighting:()=>{if(state.status!=='fighting')change({status:'fighting'})},
+ leave:()=>confirmAction('结束本组出征？','本次未拿下的地不会记入战果。','next','确认停手'),
+ back:()=>{if(state.history.length){const history=state.history.slice();state={...history.pop(),history};update()}},
+ close:()=>panel.close(),home:homePage,resume:update,list,directory:()=>show('教学进度',directories()),
+ redo:()=>confirmAction('从这里重做？','从这一步起重新记录，之前的确认保留。','go-'+view,'确认重做'),
+ reset:()=>confirmAction('重新开始第二日教程？','只清空本教程进度和战果，保留体力输入。','clear','重新开始'),
+ clear:()=>{state=start();update()},
+ calc:calculator,empty:()=>fill([]),example:()=>fill([62,62,62,51,51,51,60,40,60]),
+ skills:()=>show('诸葛蛮 · 雁形阵','<p>在配将助手里核对自研方案。应用后还要分兵、提升战法、加点和穿装备。</p>'+table(formations)+picture(495)),
+ source:()=>show('视频来源','<h3>小仔哥321 · S19</h3><p><a target="_blank" rel="noopener noreferrer" href="'+sourceURL+'">S19开荒第二天必看技巧，一拖二保姆级教学！</a></p><p>04:58 起讲分队，06:45 讲备选方案，07:38 演示置换，09:22 起讲体力配平。截图时间对应原片。</p><p>第三组按前两组的操作推演。体力工具是辅助计算，以游戏预览为准。教学进度只保存在本机。</p>'),
+ share:()=>show('分享教程','<div class="sharebox"><img src="share.png" alt="2A北境原首页二维码"><strong>扫码后选第四项「第二日拖带教程」</strong><p>下面的链接直接打开本教程。</p><input readonly aria-label="教程链接" value="'+shareURL+'"><button class="btn primary" style="margin-top:12px" data-act="copy">复制直达链接</button></div>'),
+ copy:async()=>{const btn=$('[data-act=copy]');try{await navigator.clipboard.writeText(shareURL);btn.textContent='已复制'}catch{$('.sharebox input').select();btn.textContent=document.execCommand('copy')?'已复制':'请长按复制'}}
+};
+function zoom(t){
+ const dlg=document.createElement('dialog');dlg.className='large';
+ dlg.innerHTML='<div class="head"><strong>实战截图 · '+stamp(+t)+'</strong><button aria-label="关闭大图">'+icon('x')+'</button></div><img src="'+frame(t)+'" alt="原片 '+stamp(+t)+'">';
+ document.body.append(dlg);dlg.addEventListener('close',()=>dlg.remove());dlg.onclick=()=>dlg.close();dlg.showModal();
+}
+$('#home').onclick=e=>{e.preventDefault();homePage()};
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||b.disabled)return;
+ const {go:id,img,act}=b.dataset;
+ if(img)return zoom(img);
+ if(id)return go(id);
+ if(!act||b.closest('.actions')&&e.detail>1)return;
+ if(act.startsWith('pick-'))return advance(act.slice(5));
+ if(act.startsWith('go-'))return jump(act.slice(3));
+ commands[act]?.();
+});
+panel.addEventListener('input',e=>{if(e.target.closest('.numbers'))inputChanged()});
+panel.addEventListener('click',e=>{
+ if(e.target!==panel)return;
+ const r=panel.getBoundingClientRect();
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)panel.close();
+});
+render();

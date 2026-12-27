@@ -84,9 +84,26 @@ function migrateEvening(d){
    }
  }
 }
+function openSecond(){
+ if(typeof secondDocument==='string')location.hash='day2';
+ else location.assign('day2/');
+}
+window.addEventListener('message',e=>{
+ if(e.data==='s19-day2-home'&&e.source===$('#day2Frame')?.contentWindow)location.hash='home';
+});
 function openGuide(){
  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
  version=location.hash.slice(1);
+ $('#day2Frame')?.remove();
+ if(version==='day2'){
+   if(typeof secondDocument!=='string'){openSecond();return}
+   $('#entry').hidden=true;$('#guide').hidden=true;
+   const frame=document.createElement('iframe');
+   frame.id='day2Frame';frame.title='第二日拖带教程';frame.srcdoc=secondDocument;
+   document.title=frame.title+' · 2A北境';
+   document.body.append(frame);window.scrollTo(0,0);
+   return;
+ }
  guide=({low:lowGuide,high:highGuide,full:fullGuide})[version];
  const home=!['full','low','high'].includes(version);
  $('#entry').hidden=!home;
@@ -221,7 +238,7 @@ function render(){
  const back='<button class="btn" data-do="back" '+(state.history.length?'':'disabled')+'>上一步</button>';
  if(!task&&review===null){
    const night=steps.some(s=>s.training&&state.skipped.includes(s.id))?'托带未完成。':'';
-   $('#task').innerHTML='<div class="meta"><b>'+icon('flag')+(dayTwo?' 第二天收尾':' 首日收尾')+'</b><button data-do="directory">查看流程</button></div><div class="mainbody"><h2>'+(state.skipped.length?'已到达指引终点':dayTwo?'第二天托带完成':'首日开荒完成')+'</h2><div class="copy"><p>已确认 '+done+' 个步骤。'+night+(state.skipped.length?'共有 '+state.skipped.length+' 步跳过，可在流程中查看。':'')+'<br>'+(dayTwo?'托带流程已结束。请按当前阵容核对等级、兵力和体力。':guide.end||'睡前再看一眼，确认三、四队正在挂机吃经验。')+'</p></div></div><div class="actions">'+back+'<button class="btn primary" data-do="reset">重新开始</button></div>';save();return
+   $('#task').innerHTML='<div class="meta"><b>'+icon('flag')+(dayTwo?' 第二天收尾':' 首日收尾')+'</b><button data-do="directory">查看流程</button></div><div class="mainbody"><h2>'+(state.skipped.length?'已到达指引终点':dayTwo?'第二天托带完成':'首日开荒完成')+'</h2><div class="copy"><p>已确认 '+done+' 个步骤。'+night+(state.skipped.length?'共有 '+state.skipped.length+' 步跳过，可在流程中查看。':'')+'<br>'+(dayTwo?'托带流程已结束。请按当前阵容核对等级、兵力和体力。':guide.end||'睡前再看一眼，确认三、四队正在挂机吃经验。')+'</p></div></div><div class="actions">'+back+'<div class="tools"><button class="btn primary" data-do="second">进入第二日拖带教程</button><button class="btn" data-do="reset">重新开始</button></div></div>';save();return
  }
  const viewing=review!==null;
  const t=viewing?steps[review]:currentView(),phase=steps.filter(x=>x.phase===t.phase),num=phase.indexOf(displayedTask())+1;
@@ -230,7 +247,8 @@ function render(){
  const copy='<div class="copy">'+(intro?'<div class="knot">'+intro+'</div>':'')+'<h2>'+t.title+'</h2>'+(t.path?'<div class="path">'+icon('pin')+t.path.replaceAll(' / ',' <span>›</span> ')+'</div>':'')+(t.body?'<p>'+t.body+'</p>':'')+taskRows(t.rows)+'</div>';
  const reviewBar=viewing?'<div class="reviewBar"><strong>回看 · 进度不变</strong><button data-do="resume">返回当前进度</button></div>':'';
  const batch=t.batch&&!viewing&&state.mode!=='resumeCheck'?batchControls(t):'';
- const controls=t.options?t.options.map(([v,l],i)=>'<button class="btn '+(i?'':'primary')+'" data-choice="'+v+'">'+l+'</button>').join(''):'<button class="btn primary" data-do="next">'+icon('check')+(t.ok||'确认完成，下一步')+'</button>';
+ const handoff=!viewing&&!t.options&&(pos===steps.length-1||t.id==='midTeams');
+ const controls=handoff?'<button class="btn primary" data-do="finishDay">确认并进入第二日拖带教程</button><button class="btn" data-do="next">'+(state.choices.afterSleep?'续做首日托带':'仅完成首日')+'</button>':t.options?t.options.map(([v,l],i)=>'<button class="btn '+(i?'':'primary')+'" data-choice="'+v+'">'+l+'</button>').join(''):'<button class="btn primary" data-do="next">'+icon('check')+(t.ok||'确认完成，下一步')+'</button>';
  const reviewActions='<div class="actions reviewActions"><button class="btn" data-do="restartAt">从这里重做</button><button class="btn primary" data-do="resume">返回当前进度</button></div>';
  const defer=!viewing&&t.training&&!state.choices.afterSleep&&!t.options?.some(([k])=>k==='bed')?'<div class="later"><button data-do="defer">体力不足？留到第二天</button></div>':'';
  const actions='<div class="actions '+(t.options===results?'battle':'')+'">'+back+'<div class="tools">'+controls+'</div></div>';
@@ -365,7 +383,7 @@ let offlineUrl;
 function sharePanel(){
  if(typeof standaloneBlob==='function'&&!offlineUrl)offlineUrl=URL.createObjectURL(standaloneBlob());
  modal("分享开荒指引",'<div class="sharebox"><img src="img/share.png" alt="扫码打开开荒指引"><strong>扫码直接开始</strong><p>链接和二维码打开红度选择页。进度只保存在各自设备。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="2A北境-S19开荒指引.html">保存单文件版</a></details>');
- panel.querySelector('.download').href=offlineUrl||'offline.html?v=6';
+ panel.querySelector('.download').href=offlineUrl||'offline.html?v=7';
 }
 async function copyLink(){
  const btn=panel.querySelector('[data-do=copy]');
@@ -395,6 +413,8 @@ function timeTable(){
  modal(version==='low'?'首日时间表':'首日与次日安排','<p>'+(version==='low'?'按录像中的等级节点核对。':'开九后安排二队挂机。条件不足时可把托带留到第二天。')+'主线已确认的事项自动勾选，其余可手动记录。</p>'+rows.join(''));
 }
 const commands={
+ second:openSecond,
+ finishDay:()=>{next();openSecond()},
  resume:()=>update(),
  defer:()=>confirmBox('把托带留到第二天？','先安排睡前挂机。下次打开本路线时，会保留已完成的托带步骤，重新核对条件。','先去睡前挂机','data-do="deferConfirmed"'),
  deferConfirmed:postpone,
