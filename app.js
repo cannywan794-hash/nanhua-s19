@@ -382,8 +382,10 @@ const publicUrl='https://cannywan794-hash.github.io/nanhua-s19/';
 let offlineUrl;
 function sharePanel(){
  if(typeof standaloneBlob==='function'&&!offlineUrl)offlineUrl=URL.createObjectURL(standaloneBlob());
- modal("分享开荒指引",'<div class="sharebox"><img src="img/share.png" alt="扫码打开开荒指引"><strong>扫码直接开始</strong><p>链接和二维码打开红度选择页。进度只保存在各自设备。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="2A北境-S19开荒指引.html">保存单文件版</a></details>');
- panel.querySelector('.download').href=offlineUrl||'offline.html?v=7';
+ modal("分享开荒指引",'<div class="sharebox"><a class="saveCard" download="2A北境-S19开荒指引.jpg"><img width="1080" height="1350" src="img/share-card.jpg" alt="2A北境 S19 开荒指引分享卡，扫码打开首页">保存分享图</a><p>也可长按图片保存。扫码进入首页，进度保存在各自设备。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="2A北境-S19开荒指引.html">保存单文件版</a></details>');
+ const card=panel.querySelector('.saveCard');
+ card.href=card.querySelector('img').src;
+ panel.querySelector('.download').href=offlineUrl||'offline.html?v=8';
 }
 async function copyLink(){
  const btn=panel.querySelector('[data-do=copy]');

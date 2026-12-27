@@ -162,7 +162,11 @@ const commands={
  calc:calculator,empty:()=>fill([]),example:()=>fill([62,62,62,51,51,51,60,40,60]),
  skills:()=>show('诸葛蛮 · 雁形阵','<p>在配将助手里核对自研方案。应用后还要分兵、提升战法、加点和穿装备。</p>'+table(formations)+picture(495)),
  source:()=>show('视频来源','<h3>小仔哥321 · S19</h3><p><a target="_blank" rel="noopener noreferrer" href="'+sourceURL+'">S19开荒第二天必看技巧，一拖二保姆级教学！</a></p><p>04:58 起讲分队，06:45 讲备选方案，07:38 演示置换，09:22 起讲体力配平。截图时间对应原片。</p><p>第三组按前两组的操作推演。体力工具是辅助计算，以游戏预览为准。教学进度只保存在本机。</p>'),
- share:()=>show('分享教程','<div class="sharebox"><img src="share.png" alt="2A北境原首页二维码"><strong>扫码后选第四项「第二日拖带教程」</strong><p>下面的链接直接打开本教程。</p><input readonly aria-label="教程链接" value="'+shareURL+'"><button class="btn primary" style="margin-top:12px" data-act="copy">复制直达链接</button></div>'),
+ share:()=>{
+ show('分享教程','<div class="sharebox"><a class="saveCard" download="2A北境-S19开荒指引.jpg"><img width="1080" height="1350" src="share-card.jpg" alt="2A北境 S19 开荒指引分享卡，扫码打开首页">保存分享图</a><p>扫码后选第四项「第二日拖带教程」。下方链接可直达教程。</p><input readonly aria-label="教程链接" value="'+shareURL+'"><button class="btn primary" style="margin-top:12px" data-act="copy">复制直达链接</button></div>');
+ const card=panel.querySelector('.saveCard');
+ card.href=card.querySelector('img').src;
+ },
  copy:async()=>{const btn=$('[data-act=copy]');try{await navigator.clipboard.writeText(shareURL);btn.textContent='已复制'}catch{$('.sharebox input').select();btn.textContent=document.execCommand('copy')?'已复制':'请长按复制'}}
 };
 function zoom(t){
