@@ -204,3 +204,8 @@ a.brand:hover{color:var(--red)}
  .mediaButtons{bottom:auto;top:max(12px,env(safe-area-inset-top));left:4%}
 }
 @media(forced-colors:active){.routes a span{clip-path:none;width:100%;height:auto;font-weight:bold;text-align:center}}
+
+#dayLabel{font-style:normal}
+.later{text-align:right;margin-top:12px}
+.later button{color:var(--green);font-size:.93rem;min-height:40px;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:360px){.meta .row{gap:3px}.meta .row span{font-size:.74rem}.meta .row b{font-size:.8rem}}

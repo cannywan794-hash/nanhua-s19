@@ -2,7 +2,7 @@
 function makeGuide(low){
  const level=low?'低红':'高红', range=low?'1–2.5 红':'3.5–4.5 红';
  const phases=low?['落地与桃园','南华蛮开四','桃园清杂','主力开五','开六到 20 级','22 级开七','屯七与升本','25 级韬略','27 级开八','开九与第十章']:
- ['落地与桃园','朱儁二带一','桃园清杂','轮换开五','置换与开五','开六到 20 级','开七与屯田','无兵营开八','清八到 30 级','开九与第十章'];
+ ['落地与桃园','朱儁二带一','桃园清杂','轮换开五','置换与开五','开六到 20 级','开七与屯田','无兵营开八','清八到 30 级','30 级开九',...fullGuide.phases.slice(7)];
  const builds=low?[
  [34,'5 级 · 南华蛮自带战法','孟获  雄护南疆 10','南华老仙  太平授道 10','祝融夫人  南疆烈刃 10'],
  [71.5,'10 级 · 桃园','刘备  携民渡江 10 / 避其锐气 1','关羽  威震华夏 10 / 斩将夺旗 1','张飞  万人之敌 10 / 战八方 1'],
@@ -27,6 +27,27 @@ function makeGuide(low){
  ['主力','孟获、祝融夫人、南华老仙。备好金城汤池、胜敌益强、折冲御侮。'],
  ...(low?[]:[['二带一','另备 5 级朱儁、董卓、袁绍和两名不同的 5 级蓝将。留好置换次数和资源。']]),
  ['20 级以后','补齐蹈锋饮血、横征暴敛、锐不可当。打七时可对比左田宁的整体红度。']];
+ const timeIds=['','equip','exercise','books','nine','chapter10'];
+ const nightBuild=builds.length;
+ const tail=[];
+ if(!low){
+  builds.push(...fullGuide.builds.slice(fullGuide.nightBuild));
+  timers.splice(5,0,fullGuide.timers[1]);
+  timers.push(...fullGuide.timers.slice(2));
+  timeIds.splice(5,0,'idle');
+  timeIds.push('nightcheck','midTeams');
+  prep.push(['托带 · S17 示例','已有 33 级貂蝉、孟获、祝融。二队保留体力，准备 5 级钟繇、臧霸、曹真、曹洪和郭淮。核对空城计、步步为营。'],['睡前','提前准备挂机的三、四队。']);
+  // Reuse the full route's afternoon and evening. Keep the high-route
+  // battle report and building order on their original recording.
+  let active=nightBuild-1;
+  for(const original of fullGuide.route().filter(t=>t.phase>=7)){
+   if(original.training&&original.buildIndex!==undefined)active=nightBuild+original.buildIndex-fullGuide.nightBuild;
+   const t={...original,phase:original.phase+3,footage:'full',buildIndex:active};
+   if(t.id==='nineMore')Object.assign(t,{t:269,footage:'high',gate:{...t.gate,at:269}});
+   if(t.id==='houses')Object.assign(t,{id:'chapter10',t:274,footage:'high',ok:'已安排升级'});
+   tail.push(t);
+  }
+ }
  function route(c={}){
   const tasks=[],peach='刘备 · 关羽 · 张飞',nan='孟获 · 祝融 · 南华',alt='左田宁';
   let team='',phase=0,buildIndex=0;
@@ -215,13 +236,18 @@ function makeGuide(low){
    setup(8,'优先升级影响发动概率的战法。图中合计 10200 兵，等级是实战分配，无需刻意降级。');
    fight('nine',269,'30 级首开九','游侦优先找张飞九，其次孙坚九或貂蝉九。尽量避开吕蒙。','有「完璧」优先给南华。补齐兵力和补给，按全部守军结算结果确认。');
   }
+  if(!low){
+   // Old high-route saves at the former ending already arranged the buildings.
+   const part=c.planned?[tail.find(t=>t.id==='chapter10'),...tail.filter(t=>t.id!=='chapter10')]:tail;
+   return orderEvening(tasks.concat(part),c);
+  }
   team='';
-  rows('chapter10',low?255:274,'下午冲第十章','军营|石工所|木工所、冶铁厂|征兵所|磨坊、民居'.split('|').map((v,i)=>['顺序 '+(i+1),v]),'并列建筑优先级相同。','按录像片尾顺序安排建筑升级，已经满足的项目跳过。','已安排升级');
+  rows('chapter10',255,'下午冲第十章','军营|石工所|木工所、冶铁厂|征兵所|磨坊、民居'.split('|').map((v,i)=>['顺序 '+(i+1),v]),'并列建筑优先级相同。','按录像片尾顺序安排建筑升级，已经满足的项目跳过。','已安排升级');
   return tasks;
  }
  return {route,level,key:'nanhua-s19.'+(low?'low':'high')+'.v1',phases,builds,timers,prep,
- timeIds:['','equip','exercise','books','nine','chapter10'],
+ timeIds,nightBuild:low?undefined:nightBuild,
  title:low?'低红简化开荒':'高红开荒指引',
- source:'取自谋圣卧龙《三谋 S19 先锋服'+level+'开荒盛宴》'+(low?'BV1n5UXzWEbL':'BV1B6SxzyEXL · 账号与配音由珍珠齁甜提供')+'。建议 '+range+'。截图时间取自本路线原片，标注「推测」的是补充建议。原片止于第十章建筑顺序。',end:level+'录像指引已到末尾。按建筑顺序继续推进第十章。'};
+ source:'取自谋圣卧龙《三谋 S19 先锋服'+level+'开荒盛宴》'+(low?'BV1n5UXzWEbL':'BV1B6SxzyEXL · 账号与配音由珍珠齁甜提供')+'。建议 '+range+'。标注「推测」的是补充建议。原片止于第十章建筑顺序。'+(low?'':'二队挂机与后续指引参考满红中品录像。夜间托带取自其中的 S17 示范，第二天续做是补充安排。'),end:low?'低红录像指引已到末尾。按建筑顺序继续推进第十章。':''};
 }
 const lowGuide=makeGuide(true),highGuide=makeGuide(false);
