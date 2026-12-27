@@ -19,7 +19,9 @@ function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
 document.querySelectorAll('[data-icon]').forEach(i=>i.innerHTML=icon(i.dataset.icon));
 const pad=n=>('0'+n).slice(-2),time=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60)), photo=t=>'shots/'+t+'.webp';
 function fresh(){return {id:'needle',choices:{},history:[],timers:{},skipped:[],mode:'',exercise:'',count:0}}
-let state=fresh(),saved=true,steps,pos,task;
+// Review is transient. Browsing a past step must never change the saved route.
+let state=fresh(),saved=true,steps,pos,task,review=null;
+const displayedTask=()=>review===null?task:steps[review];
 // Map earlier per-general and per-plot progress to the current task, including undo.
 function mergeSavedSteps(d){
  const aliases={
@@ -37,7 +39,9 @@ function mergeSavedSteps(d){
  for(const step of snapshots){
    const id=merged(step.id);
    if(id!==step.id||['clear4','clear7','all8'].includes(id))Object.assign(step,{id,mode:step.mode==='hold'?'hold':'',exercise:'',count:0});
-   step.skipped=[...new Set(step.skipped.map(merged))].filter(x=>x!==id);
+   if(!d.orderVersion && id==='build3')step.id='exercise';
+   step.skipped=[...new Set(step.skipped.map(merged))].filter(x=>x!==step.id);
+   if(!d.orderVersion&&step.id==='exercise')step.skipped=step.skipped.filter(x=>x!=='build3');
  }
  d.history=d.history.filter((step,i)=>{
    const next=snapshots[i+1];
@@ -50,14 +54,15 @@ try{
  if(d?.history&&d.choices&&(d.id==='end'||route(d.choices).some(x=>x.id===d.id)))state=d
 }catch{saved=false}
 function save(){
- try{localStorage.setItem(KEY,JSON.stringify(state));saved=true}catch{saved=false}
+ try{localStorage.setItem(KEY,JSON.stringify({...state,orderVersion:2}));saved=true}catch{saved=false}
  $('#save').innerHTML=saved?icon('saved')+'已保存在本机':'无法保存，请勿关闭页面';
 }
 function stageList(){
  return phases.map((n,i)=>{
  const tasks=steps.filter(s=>s.phase===i),active=task?.phase===i,past=!task||i<task.phase;
+ const viewing=review!==null&&steps[review].phase===i;
  const done=past&&!tasks.some(s=>state.skipped.includes(s.id));
- return '<button data-phase="'+i+'" title="跳到「'+n+'」第一步" class="stage '+(active?'active':done?'past':'')+'" '+(active?'aria-current="step"':'')+'><span>'+(done?icon('check'):i+1)+'</span>'+n+'<small>'+(active?'进行中':past&&!done?'未完成':'')+'</small></button>'
+ return '<button data-phase="'+i+'" title="'+(steps.indexOf(tasks[0])<pos?'回看':'跳到')+'「'+n+'」第一步" class="stage '+(active?'active':done?'past':'')+'" '+(active?'aria-current="step"':'')+'><span>'+(done?icon('check'):i+1)+'</span>'+n+'<small>'+(viewing?'回看中':active?'进行中':past&&!done?'未完成':'')+'</small></button>'
  }).join('')
 }
 function picture(t){return '<button class="shot" data-photo="'+t+'" aria-label="放大原视频截图 '+time(t)+'"><img src="'+photo(t)+'" alt="原视频 '+time(t)+' 的游戏画面"><span>'+icon('photo')+'视频截图 · '+time(t)+'</span><i>'+icon('expand')+'</i></button>'}
@@ -65,6 +70,13 @@ function skillList(lines){return '<div class="lineup">'+lines.map(v=>{let [name,
 const results=[['win','已拿下'],['wait','还在打'],['lose','没拿下']];
 function currentView(){
  const {mode,exercise,count}=state, t={...task}, g=t.gate;
+ if(t.batch&&exercise==='track'){
+   const {total,unit}=t.batch;
+   t.battle=true;
+   t.title='第 '+(count+1)+' / '+total+' '+unit+' · '+t.title;
+   t.body=t.body.replace('，全部拿下后一起确认','').replace('，打完再核对等级','');
+   t.note='已完成 '+count+' / '+total+' '+unit+'。只确认本次结果。'+t.note;
+ }
  if(t.entry){
    t.options=[['yes','三人都是 33 级'],['pending','还没到或仍用南华']];
    if(mode==='pending')Object.assign(t,{title:'南华转貂蝉 · 衔接待实测',body:'先保留现有队伍。若已具备 33 级貂蝉、孟获、祝融，再回来核对。',note:'可以直接去安排睡前挂机。跳过的托带会保留为未完成。',options:[['check','重新核对'],['bed','先去睡前挂机']]});
@@ -89,7 +101,7 @@ function currentView(){
    const route=g.routes?.find(r=>r[0]===exercise);
    t.battle=true;t.t=route?.[2]??g.at;t.body=route?.[3]??g.practice;
    t.title=route?.[1]??(g.guess?'补一次经验':g.again==='还没到，补经验'?'打内城六或扫荡外城六':g.again);
-   t.note=g.guess?'【推测】录像没有演示未达标时的补法。打完回到刚才的等级检查。':'本步已成功 '+count+' 次。每次结算后重新核对。';
+   t.note=g.advanceOnWin?'升到 4 级后直接换南华蛮升五。':g.guess?'【推测】录像没有演示未达标时的补法。打完回到刚才的等级检查。':'本步已成功 '+count+' 次。每次结算后重新核对。';
  }
  if(t.battle){
    t.options=results;
@@ -133,18 +145,33 @@ function render(){
  $('#chapters').innerHTML=stageList();
  $('#mobile').innerHTML='<span>'+icon('list')+'开荒进度 <b>'+pct+'</b></span><span>'+(task?'阶段 '+(task.phase+1)+' / '+phases.length+' · '+phases[task.phase]:'已到终点')+'</span>';
  const back='<button class="btn" data-do="back" '+(state.history.length?'':'disabled')+'>上一步</button>';
- if(!task){
+ if(!task&&review===null){
    const night=steps.some(s=>s.phase===8&&state.skipped.includes(s.id))?'夜间托带未完成。':'';
    $('#task').innerHTML='<div class="meta"><b>'+icon('flag')+' 首日收尾</b><button data-do="directory">查看流程</button></div><div class="mainbody"><h2>'+(state.skipped.length?'已到达指引终点':'首日开荒完成')+'</h2><div class="copy"><p>已确认 '+done+' 个步骤。'+night+(state.skipped.length?'共有 '+state.skipped.length+' 步跳过，可在流程中查看。':'')+'<br>睡前再看一眼，确认三、四队正在挂机吃经验。</p></div></div><div class="actions">'+back+'<button class="btn primary" data-do="reset">重新开始</button></div>';save();return
  }
- const t=currentView(),phase=steps.filter(x=>x.phase===t.phase),num=phase.indexOf(task)+1;
+ const viewing=review!==null;
+ const t=viewing?steps[review]:currentView(),phase=steps.filter(x=>x.phase===t.phase),num=phase.indexOf(displayedTask())+1;
  const title='<div class="meta"><div class="row"><b>'+icon('flag')+phases[t.phase]+'</b><span>第 '+num+' / '+phase.length+' 步</span></div><button data-do="phase">'+icon('list')+'步骤清单</button></div>';
  const intro=[t.phase===8?'S17 录像':'',t.rows?'':t.team].filter(Boolean).join('　');
  const copy='<div class="copy">'+(intro?'<div class="knot">'+intro+'</div>':'')+'<h2>'+t.title+'</h2>'+(t.path?'<div class="path">'+icon('pin')+t.path.replaceAll(' / ',' <span>›</span> ')+'</div>':'')+(t.body?'<p>'+t.body+'</p>':'')+taskRows(t.rows)+'</div>';
+ const reviewBar=viewing?'<div class="reviewBar"><strong>回看 · 进度不变</strong><button data-do="resume">返回当前进度</button></div>':'';
+ const batch=t.batch&&!viewing?batchControls(t):'';
  const controls=t.options?t.options.map(([v,l],i)=>'<button class="btn '+(i?'':'primary')+'" data-choice="'+v+'">'+l+'</button>').join(''):'<button class="btn primary" data-do="next">'+icon('check')+(t.ok||'确认完成，下一步')+'</button>';
- $('#task').innerHTML=title+'<div class="mainbody"><div class="grid">'+copy+picture(t.t)+'</div>'+tip(t.note)+'</div><div class="actions '+(t.options===results?'battle':'')+'">'+back+'<div class="tools">'+controls+'</div></div>';
- save();
+ const reviewActions='<div class="actions reviewActions"><button class="btn" data-do="restartAt">从这里重做</button><button class="btn primary" data-do="resume">返回当前进度</button></div>';
+ const actions='<div class="actions '+(t.options===results?'battle':'')+'">'+back+'<div class="tools">'+controls+'</div></div>';
+ $('#task').innerHTML=title+reviewBar+'<div class="mainbody"><div class="grid">'+copy+picture(t.t)+'</div>'+tip(t.note)+batch+'</div>'+(viewing?reviewActions:actions);
+ if(!viewing)save();
 }
+function batchControls(t){
+ const {total,unit}=t.batch;
+ const tracking=state.exercise==='track';
+ const label=unit==='次'?'逐次记录':'逐块记录';
+ const text=tracking?'已完成 <b>'+state.count+' / '+total+'</b> '+unit:'整组完成可直接确认';
+ const toggle=tracking?'整组确认':label;
+ const button=state.mode?'':'<button data-do="track">'+toggle+'</button>';
+ return '<div class="counter"><span>'+text+'</span>'+button+'</div>';
+}
+
 // Store one snapshot per real change, including waiting, failed attempts and rechecks.
 function commit(changes){
  const {history,timers,...prior}=state;
@@ -155,12 +182,14 @@ function commit(changes){
 function move(id,choices=state.choices,skipped=state.skipped){
  commit({id,choices,skipped,mode:'',exercise:'',count:0});
 }
-function update(){
+function update(view=null){
+ review=view;
  panel.close();render();
  const box=$('#task').getBoundingClientRect();
  if(box.top<0||box.bottom>innerHeight)$('#task').scrollIntoView({block:'start'});
 }
 function next(choice){
+ if(review!==null)return;
  const t=currentView();
  if(t.options&&!t.options.some(([key])=>key===choice))return;
  if(choice==='bed')return jump(steps.findIndex(s=>s.id==='mid1'));
@@ -170,15 +199,18 @@ function next(choice){
    return;
  }
  if(choice==='lose')return commit({mode:'recover'});
- if(choice==='win'&&task.gate)return commit({mode:'',exercise:'',count:state.count+1});
+ if(choice==='win'&&task.batch&&state.count+1<task.batch.total)return commit({mode:'',count:state.count+1});
+ if(choice==='win'&&task.gate&&!task.gate.advanceOnWin)return commit({mode:'',exercise:'',count:state.count+1});
  if(choice==='practice'&&task.gate.routes)return commit({mode:'choose'});
  if(choice==='practice'||state.mode==='choose')return commit({mode:'',exercise:choice});
  const c=(task.options||task.entry)?{...state.choices,[task.id]:choice}:state.choices;
  const r=route(c),idx=r.findIndex(v=>v.id===task.id);
  move(r[idx+1]?.id||'end',c);
 }
-function jump(i){
- if(!steps[i]||i===pos){panel.close();return}
+function jump(i,restart=false){
+ if(!steps[i])return;
+ if(i===pos)return update();
+ if(i<pos&&!restart)return update(i);
  const prior=steps.slice(0,i),ids=new Set(prior.map(t=>t.id));
  const c=Object.fromEntries(Object.entries(state.choices).filter(([id])=>ids.has(id)));
  const skipped=[...state.skipped.filter(id=>ids.has(id)),...steps.slice(pos,i).map(t=>t.id)];
@@ -192,21 +224,22 @@ function modal(title,body,large=false){
 function chapter(i){
  const restricted=i===8&&state.choices.night!=='yes';
  const arr=steps.filter(t=>t.phase===i&&(!restricted||t.entry));
- const hint=restricted?'先确认已有 33 级貂蝉、孟获、祝融，再展开托带步骤。':'点选步骤直接跳转。跳过的步骤不计为完成，点「上一步」可撤回。';
+ const hint=restricted?'先确认已有 33 级貂蝉、孟获、祝融，再展开托带步骤。':'点旧步骤可回看，进度不变。点后面的步骤直接跳转，跳过的步骤不计为完成。';
  const rows=arr.map((t,j)=>{
    const index=steps.indexOf(t);
    const status=state.skipped.includes(t.id)?'跳':index<pos?'✓':j+1;
-   return '<button class="line '+(task===t?'current':'')+'" data-jump="'+index+'"><b>'+status+'</b>'+t.title+'</button>';
+   return '<button class="line '+(displayedTask()===t?'current':'')+'" data-jump="'+index+'"><b>'+status+'</b>'+t.title+'</button>';
  });
  modal(phases[i]+' · 步骤清单','<p>'+hint+'</p>'+rows.join('')+'<button class="btn full" data-do="directory">全部阶段</button>');
  panel.querySelector('.current')?.scrollIntoView({block:'nearest'});
 }
 function confirmBox(title,copy,label,attrs){modal(title,'<p>'+copy+'</p><div class="foot"><button class="btn" data-do="close">取消</button><button class="btn primary" '+attrs+'>'+label+'</button></div>')}
 const publicUrl='https://cannywan794-hash.github.io/nanhua-s19/';
+let offlineUrl;
 function sharePanel(){
- const offline=typeof standaloneFrames!=="undefined";
- const link=offline?location.href:"offline.html";
- modal("分享开荒指引",'<div class="sharebox"><img src="img/share.png" alt="扫码打开开荒指引"><strong>扫码直接开始</strong><p>进度保存在各自设备。链接打不开时可转发下方的单文件版。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="南华蛮开荒指引.html" href="'+encodeURI(link).replaceAll('"','%22')+'">保存单文件版</a></details>');
+ if(typeof standaloneBlob==='function'&&!offlineUrl)offlineUrl=URL.createObjectURL(standaloneBlob());
+ modal("分享开荒指引",'<div class="sharebox"><img src="img/share.png" alt="扫码打开开荒指引"><strong>扫码直接开始</strong><p>进度保存在各自设备。链接打不开时可转发下方的单文件版。</p><input readonly aria-label="分享链接" value="'+publicUrl+'"><div class="foot"><button class="btn primary" data-do="copy">复制链接</button>'+(navigator.share?'<button class="btn" data-do="native">系统分享</button>':'')+'</div></div><details><summary>转发离线文件</summary><p>保存后把 HTML 文件发给朋友，用浏览器打开。聊天软件内的预览可能无法操作。</p><a class="btn primary download" download="南华蛮开荒指引.html">保存单文件版</a></details>');
+ panel.querySelector('.download').href=offlineUrl||'offline.html';
 }
 async function copyLink(){
  const btn=panel.querySelector('[data-do=copy]');
@@ -214,7 +247,27 @@ async function copyLink(){
  const input=panel.querySelector('input');input.focus();input.select();btn.textContent=document.execCommand('copy')?'已复制链接':'请手动复制';
  }
 }
+function buildIndex(){
+ const t=displayedTask();
+ if(t?.buildIndex!==undefined)return t.buildIndex;
+ if(t?.phase===4)return 3;
+ if(t?.id==='first8'&&review===null&&state.mode==='recover')return 5;
+ return Math.max(0,builds.findLastIndex(b=>b[0]<=(t?.t??Infinity)));
+}
+function timeTable(){
+ const complete=id=>steps.slice(0,pos).some(s=>s.id===id)&&!state.skipped.includes(id);
+ const auto=[false,complete('idle'),complete('nightcheck'),complete('midTeams')];
+ const rows=timers.map(([time,title,desc],i)=>{
+   const checked=auto[i]||state.timers[i];
+   return '<label><input type="checkbox" data-time="'+i+'" '+(checked?'checked ':'')+(auto[i]?'disabled':'')+'><div><strong>'+time+' · '+title+'</strong><small>'+desc+(auto[i]?'（主线已确认）':'')+'</small></div></label>';
+ });
+ modal('首日时间表','<p>可提前查看全天安排。二队挂机在开九后提醒。主线已确认的事项自动勾选，其余可手动记录。</p>'+rows.join(''));
+}
 const commands={
+ resume:()=>update(),
+ restartAt:()=>confirmBox('从这一步重新开始？','当前查看的步骤及后续进度、路线选择将重新确认。手动勾选的时间表会保留，可用「上一步」撤回。','确认重做','data-do="restartConfirmed"'),
+ restartConfirmed:()=>jump(review,true),
+ track:()=>commit({exercise:state.exercise==='track'?'':'track'}),
  share:sharePanel,copy:copyLink,native:async()=>{try{await navigator.share({title:document.title,url:publicUrl})}catch(e){if(e.name!=='AbortError')copyLink()}},
 
  next:()=>next(),back:()=>{if(state.history.length){Object.assign(state,state.history.pop());update()}},
@@ -227,14 +280,14 @@ const commands={
  ['夜间托带 · S17','已有 33 级貂蝉、孟获、祝融。5 级钟繇、臧霸、曹真暂存等级，另留曹洪、郭淮。核对空城计、步步为营。'],
  ['睡前','准备三、四队要挂机练级的武将。']
  ].map(([name,body])=>'<h3>'+name+'</h3><p>'+body+'</p>').join('')),
- phase:()=>chapter(task.phase),directory:()=>modal('开荒进度',stageList()),
- builds:()=>modal('战法速查','<p>数字为录像中的战法等级。孟获加统率，祝融加武力，南华加智力。</p>'+builds.map(([t,n,...list],i)=>'<details '+(i===Math.max(0,builds.findLastIndex(b=>b[0]<=(task?.t||0)))?'open':'')+'><summary>'+n+'</summary>'+skillList(list)+picture(t)+'</details>').join('')),
- timers:()=>modal('首日时间表','<p>按游戏开服时间核对。完成后手动勾选，记录会保留在本机。</p>'+timers.map(([t,title,desc],i)=>i===1&&(pos<=steps.findIndex(s=>s.id==="nine")||state.skipped.includes("nine"))?"":'<label><input type="checkbox" data-time="'+i+'" '+(state.timers[i]?'checked':'')+'><div><strong>'+t+' · '+title+'</strong><small>'+desc+'</small></div></label>').join('')),
+ phase:()=>chapter(displayedTask().phase),directory:()=>modal('开荒进度',stageList()),
+ builds:()=>modal('战法速查','<p>数字为录像中的战法等级。孟获加统率，祝融加武力，南华加智力。</p>'+builds.map(([t,n,...list],i)=>'<details '+(i===buildIndex()?'open':'')+'><summary>'+n+'</summary>'+skillList(list)+picture(t)+'</details>').join('')),
+ timers:timeTable,
  settings:()=>modal('更多设置','<button class="line" data-do="directory">'+icon('list')+'全部阶段与步骤</button><button class="line" data-do="help">'+icon('help')+'使用说明与视频来源</button><button class="line" data-do="reset">重新开始</button>'),
  reset:()=>confirmBox('重新开始？','将清空这台设备上当前版本的步骤、计数和时间表记录。','清空进度','data-do="clear"'),
  clear:()=>{state=fresh();update()},
 
- help:()=>modal('使用说明','<h3>每次只操作当前一步</h3><p>在游戏里完成后再确认。应用不会读取游戏状态或代你操作。同一组加点、战法或打地全部完成后确认一次。已完成的部分无需重做。单块地按最终结果反馈，只有「已拿下」才计入进度。补经验后再确认等级。点图可放大。</p><h3>进度与回退</h3><p>百分比按当前路线已确认的步骤计算，跳过的步骤不计。点阶段名直达该阶段第一步，点「步骤清单」可直接选某一步。「上一步」可撤回跳转或确认。浏览器本地保存，网页版和离线版各自记录。</p><h3>适用范围</h3><p>取自谋圣卧龙《三谋S19先锋服满红中品开荒盛宴来了，南华蛮暴力开荒！》 BV13TSYzHE16。配图时间取自原片，点击可看大图。04:23 起托带为 S17 示例。游戏版本、红度、体力和守军不同都会影响结果。</p><p>标注「推测」的内容为补充建议。南华转貂蝉的衔接待实测。购买、重置和置换以游戏内预览为准。</p>')
+ help:()=>modal('使用说明','<h3>每次只操作当前一步</h3><p>在游戏里完成后再确认。应用不会读取游戏状态或代你操作。同一组加点、战法或打地全部完成后确认一次。开五等连续任务也可选「逐块记录」，中途整补保留计数。已完成的部分无需重做。单块地按最终结果反馈，只有「已拿下」才计入进度。补经验后再确认等级。点图可放大。</p><h3>进度与回退</h3><p>百分比按当前路线已确认的步骤计算，跳过的步骤不计。点阶段名或步骤清单可直接跳到后面的步骤。回看旧步骤不会改变进度，只有选「从这里重做」并确认后才会回退。「上一步」可撤回跳转或确认。浏览器本地保存，网页版和离线版各自记录。</p><h3>适用范围</h3><p>取自谋圣卧龙《三谋S19先锋服满红中品开荒盛宴来了，南华蛮暴力开荒！》 BV13TSYzHE16。配图时间取自原片，点击可看大图。04:23 起托带为 S17 示例。游戏版本、红度、体力和守军不同都会影响结果。</p><p>标注「推测」的内容为补充建议。南华转貂蝉的衔接待实测。购买、重置和置换以游戏内预览为准。</p>')
 };
 document.addEventListener('click',e=>{
  const button=e.target.closest('button');if(!button||button.disabled)return;
@@ -251,5 +304,9 @@ document.addEventListener('click',e=>{
 
 });
 panel.addEventListener('change',e=>{if(e.target.dataset.time){state.timers[e.target.dataset.time]=e.target.checked;save()}});
-panel.addEventListener('click',e=>{if(e.target===panel&&e.target.getBoundingClientRect().top>e.clientY)panel.close()});
+panel.addEventListener('click',e=>{
+ if(e.target!==panel)return;
+ const {left,right,top,bottom}=panel.getBoundingClientRect();
+ if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)panel.close();
+});
 render();
