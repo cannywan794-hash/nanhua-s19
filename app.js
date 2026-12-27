@@ -328,6 +328,22 @@ panel.addEventListener('click',e=>{
  const {left,right,top,bottom}=panel.getBoundingClientRect();
  if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)panel.close();
 });
+const fullscreen=$('.fullscreen');
+if(document.fullscreenEnabled&&document.documentElement.requestFullscreen){
+ fullscreen.hidden=false;
+ fullscreen.onclick=async()=>{
+   try{
+     if(document.fullscreenElement)await document.exitFullscreen();
+     else await document.documentElement.requestFullscreen();
+   }catch{fullscreen.hidden=true}
+ };
+ document.addEventListener('fullscreenchange',()=>{
+   const active=!!document.fullscreenElement;
+   fullscreen.title=active?'退出全屏':'进入全屏';
+   fullscreen.setAttribute('aria-label',fullscreen.title);
+   fullscreen.innerHTML=active?icon('x'):icon('expand');
+ });
+}
 const hero=$('.warrior'),motion=$('.motion'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let animate=!reduced.matches;
 function motionLabel(){
